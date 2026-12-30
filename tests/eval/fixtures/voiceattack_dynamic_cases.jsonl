@@ -1,0 +1,39 @@
+# Dynamic VoiceAttack pattern eval cases. expected_command == null means the matcher MUST
+# abstain (fall through): partial/garbled evidence never resolves (wrong_match == 0 guard).
+{"raw_stt": "Set TACAN channel 96 X-ray", "expected_command": "Set TACAN channel 0 9 6 X-ray", "tags": ["dynamic_pattern", "complete"]}
+{"raw_stt": "Boots select TACAN channel zero nine six Yankee", "expected_command": "Boots Select TACAN channel 0 9 6 Yankee", "tags": ["dynamic_pattern", "complete", "spoken_digits"]}
+{"raw_stt": "Radar Focus Target 12", "expected_command": "Radar Focus Target 12", "tags": ["dynamic_pattern", "complete"]}
+{"raw_stt": "Radar focus target one two", "expected_command": "Radar Focus Target 12", "tags": ["dynamic_pattern", "complete", "spoken_digits"]}
+{"raw_stt": "Set TACAN 96", "expected_command": null, "tags": ["dynamic_pattern", "partial"]}
+{"raw_stt": "Tune TACAN one two", "expected_command": null, "tags": ["dynamic_pattern", "garbled", "unmatched_token"]}
+{"raw_stt": "Set TACAN channel 96", "expected_command": null, "tags": ["dynamic_pattern", "missing_slot"]}
+{"raw_stt": "TACAN channel set 96 X-ray", "expected_command": null, "tags": ["dynamic_pattern", "garbled", "scrambled_order"]}
+{"raw_stt": "Radar Focus Target 25", "expected_command": null, "tags": ["dynamic_pattern", "out_of_range"]}
+{"raw_stt": "Smoke red", "expected_command": "SMOKE [RED]", "expected_target_kind": "vaicom_f10_action", "tags": ["mission_f10", "bracketed_label", "not_hijacked"]}
+{"raw_stt": "Admin options", "expected_command": "[ADMIN] Options", "expected_target_kind": "vaicom_f10_action", "tags": ["mission_f10", "bracketed_label", "not_hijacked"]}
+{"raw_stt": "Deploy flaps full", "expected_command": null, "tags": ["dynamic_pattern", "overlap", "tie_abstain"]}
+# Aircraft scope: the F-4E-scoped pattern matches only when the current aircraft agrees;
+# any other known aircraft excludes the surface outright and the utterance falls through.
+{"raw_stt": "Pave spike code 5 1 2", "aircraft": "F-4E-45MC", "expected_command": "Pave Spike Code 5 1 2", "tags": ["dynamic_pattern", "complete", "aircraft_scope"]}
+{"raw_stt": "Pave spike code 5 1 2", "aircraft": "FA-18C_hornet", "expected_command": null, "tags": ["dynamic_pattern", "aircraft_scope", "wrong_aircraft"]}
+# Optional address slot actually spoken (never required, but consumed when present).
+{"raw_stt": "Wizzo set TACAN channel one four five X-ray", "expected_command": "Wizzo Set TACAN channel 1 4 5 X-ray", "tags": ["dynamic_pattern", "complete", "optional_slot_spoken", "spoken_digits"]}
+# Phonetic-alphabet letter slot spoken / missing.
+{"raw_stt": "Select waypoint bravo", "expected_command": "Select Waypoint Bravo", "tags": ["dynamic_pattern", "complete", "phonetic_slot"]}
+{"raw_stt": "Select waypoint", "expected_command": null, "tags": ["dynamic_pattern", "partial", "missing_slot", "phonetic_slot"]}
+# Repeated slot values: the same digit spoken for several adjacent single-digit slots.
+{"raw_stt": "Set TACAN channel one one one Yankee", "expected_command": "Set TACAN channel 1 1 1 Yankee", "tags": ["dynamic_pattern", "complete", "repeated_digits", "spoken_digits"]}
+# Repeated digits that overflow the single [1..20] range slot ("nine nine" -> 99): abstain.
+{"raw_stt": "Radar focus target nine nine", "expected_command": null, "tags": ["dynamic_pattern", "out_of_range", "repeated_digits"]}
+# Partial utterances (missing required slot) must fall through, never default a value.
+{"raw_stt": "Radar focus target", "expected_command": null, "tags": ["dynamic_pattern", "partial", "missing_slot"]}
+# Priority inversion (ADR-0012): the utterance is BOTH an exact live F10 label and a
+# complete structural instantiation of "Chaff Program [1..5]" — the mission doAction
+# must win, never the VoiceAttack rewrite.
+{"raw_stt": "Chaff program 3", "expected_command": "CHAFF PROGRAM 3", "expected_target_kind": "vaicom_f10_action", "tags": ["mission_f10", "dynamic_pattern", "f10_priority", "not_hijacked"]}
+# Structural priority (ADR-0012): "chaff program 4" is a complete structural
+# instantiation of "Chaff Program [1..5]"; the live menu exposes only the embedded
+# distractor "CHAFF PROGRAM" (plus the non-matching exact "CHAFF PROGRAM 3"). An
+# inferred embedded/fuzzy F10 hit must never preempt the structural VoiceAttack
+# dispatch — only a whole-query exact live label may.
+{"raw_stt": "Chaff program 4", "expected_command": "Chaff Program 4", "tags": ["dynamic_pattern", "complete", "structural_priority", "embedded_distractor"]}

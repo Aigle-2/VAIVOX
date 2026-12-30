@@ -1,0 +1,36 @@
+name: Bug report
+description: A command that does not work, or any other problem
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        `VAIVOX.log` contains what you said to VAIVOX. Read it before you attach it, and never post an API key.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: For a command, give the exact sentence you said, what VAIVOX showed, and the command you expected.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: VAIVOX version
+      description: Shown at the top of the VAIVOX window.
+    validations:
+      required: true
+  - type: input
+    id: aircraft
+    attributes:
+      label: Aircraft
+  - type: input
+    id: setup
+    attributes:
+      label: VoiceAttack and VAICOM versions, and speech provider
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: "The relevant lines of %LOCALAPPDATA%\\VAIVOX\\VAIVOX.log"
+      render: text

@@ -1,0 +1,73 @@
+# OS metadata
+__MACOSX/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local secrets and credentials
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Local, machine-specific helper/deploy scripts (personal, untracked)
+*.local.cmd
+*.local.ps1
+
+# Python caches and local environments
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.pyre/
+.ruff_cache/
+.import_linter_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
+.venv/
+.venv-*/
+.venv-build-*/
+venv/
+env/
+ENV/
+
+# Build and packaging outputs
+build/
+dist/
+*.egg-info/
+.eggs/
+*.spec
+whisper_server.exe
+
+# .NET / Visual Studio outputs for the VoiceAttack plugin
+.vs/
+VoiceAttackPlugin/**/bin/
+VoiceAttackPlugin/**/obj/
+plugin/**/bin/
+plugin/**/obj/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Local logs, runtime audio, and temporary files
+logs/
+*.log
+recorded_audio.wav
+*.tmp
+*.temp
+tmp/
+temp/
+
+# Editor settings
+.idea/
+.vscode/
+
+# Hands-off plan harness (local orchestration artifacts)
+.handsoff/

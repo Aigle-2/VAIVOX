@@ -1,0 +1,29 @@
+# Live-like AI ATC mission menu: departure routes, callsign, and Set Integer digits.
+DREAM 7
+FYTTR 7
+MORMON MESA 8
+FLEX NORTH
+FLEX WEST
+FLEX 3M
+Request Engine Start
+Request Taxi to Runway
+Request Takeoff
+Check in
+Repeat last transmission
+Request Runway Crossing
+Full Stop
+FORGE 4
+Yup
+Negative
+Lion
+Chaos
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9

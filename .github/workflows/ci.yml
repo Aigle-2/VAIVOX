@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Always use uv's own CPython: the runner's system Python ships without tkinter, which
+# the commands-window tests need (collection fails without it).
+env:
+  UV_PYTHON_PREFERENCE: only-managed
+
+jobs:
+  quality-gates:
+    name: Lint, type-check, test, architecture
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # uv provisions the pinned Python (.python-version) and installs the exact
+      # locked toolchain (uv.lock). `uv sync` installs the project's core deps
+      # (rapidfuzz/text2digits) + the `dev` group — everything the gates need, and
+      # nothing from the GUI/audio `app`/`full` extras (they import lazily).
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Sync gate environment (pinned Python + locked deps)
+        run: uv sync --locked
+
+      - name: Ruff lint
+        run: uv run ruff check .
+
+      - name: Ruff format (check only)
+        run: uv run ruff format --check .
+
+      - name: Mypy (strict, src/vaivox)
+        run: uv run mypy
+
+      - name: Import-linter (architecture contracts)
+        run: uv run lint-imports --config pyproject.toml --no-cache
+
+      - name: Pytest (+ coverage)
+        run: uv run pytest --cov=vaivox --cov-report=term-missing
+
+  plugin-build:
+    name: Build VoiceAttack plugin artifacts
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build plugin
+        run: dotnet build plugin/VaivoxVAPlugin/VaivoxVAPlugin.csproj -c Release
+
+      - name: Build plugin installer
+        run: dotnet build plugin/VaivoxPluginInstaller/VaivoxPluginInstaller.csproj -c Release
+
+      # xunit tests for the plugin's pure return-channel logic (ADR-0006): BuildReply
+      # must reproduce the shared golden vectors (tests/contract/match_protocol_vectors.json)
+      # byte-for-byte. Targets net8.0, same SDK the build steps above already use.
+      - name: Test plugin (return-channel)
+        run: dotnet test plugin/VaivoxVAPlugin.Tests/VaivoxVAPlugin.Tests.csproj -c Release
+
+      - name: Audit NuGet packages
+        run: |
+          dotnet list plugin/VaivoxVAPlugin/VaivoxVAPlugin.csproj package --vulnerable --include-transitive
+          dotnet list plugin/VaivoxPluginInstaller/VaivoxPluginInstaller.csproj package --vulnerable --include-transitive
+
+  dependency-audit:
+    name: Python dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Export audited dependencies
+        run: >
+          uv export --locked --no-emit-project --extra app --extra mcp --group dev --group build
+          --format requirements-txt --output-file requirements-audit.txt
+
+      - name: Audit Python packages
+        # --disable-pip audits the lock as exported: pip would reject the pillow override
+        # (pyproject.toml, [tool.uv]).
+        # Reviewed exceptions — re-check them at each release (docs/RELEASE.md):
+        # - CVE-2026-137940 (pillow): no fix released; needs ImageMath, which VAIVOX never uses.
+        # - PYSEC-2026-3447, GHSA-xmj3-9gf7-h52w (setuptools): build-time only (PyInstaller),
+        #   held below 82 by the locked torch; affect sdist building and legacy egg installs.
+        run: >
+          uvx pip-audit --disable-pip -r requirements-audit.txt
+          --ignore-vuln CVE-2026-137940
+          --ignore-vuln PYSEC-2026-3447
+          --ignore-vuln GHSA-xmj3-9gf7-h52w

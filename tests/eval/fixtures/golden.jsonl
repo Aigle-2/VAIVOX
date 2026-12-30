@@ -1,0 +1,27 @@
+{"raw_stt": "Texaco request rejoin", "expected_command": "Texaco request rejoin", "tags": ["clean"]}
+{"raw_stt": "texaco, request rejoin.", "expected_command": "Texaco request rejoin", "tags": ["punctuation", "casing"]}
+{"raw_stt": "kobuletti inbound", "expected_command": "Kobuleti inbound", "tags": ["misheard_callsign", "accented"]}
+{"raw_stt": "tune U L M B", "expected_command": "tune ULMB", "tags": ["spelled_code"]}
+{"raw_stt": "set heading two seven zero", "expected_command": "set heading 270", "tags": ["number_form"]}
+{"raw_stt": "button five", "expected_command": "button 5", "tags": ["number_form"]}
+{"raw_stt": "overlord bogey dope", "expected_command": "Overlord bogey dope", "tags": ["casing"]}
+{"raw_stt": "Overlord picture", "expected_command": "Overlord picture", "tags": ["clean"]}
+{"raw_stt": "magic ready to copy", "expected_command": "Magic ready to copy", "tags": ["casing"]}
+{"raw_stt": "uh Springfield request startup", "expected_command": "Springfield request startup", "tags": ["filler"]}
+{"raw_stt": "texako request rejoin", "expected_command": "Texaco request rejoin", "tags": ["misheard_callsign"]}
+{"raw_stt": "colt request start up", "expected_command": "Colt request startup", "tags": ["word_split"]}
+{"raw_stt": "TACAN Air-to-Air", "expected_command": "TACAN Air to Air", "tags": ["punctuation", "hyphen", "phrase_snap"]}
+{"raw_stt": "Clearance delivery Uzi61 Clearance on Request VFR FLEX NORTH", "expected_command": "FLEX NORTH", "tags": ["mission_f10", "ai_atc", "long_prompt"]}
+{"raw_stt": "FLEX NORTH", "expected_command": "FLEX NORTH", "tags": ["mission_f10", "clean"]}
+{"raw_stt": "Action FLEX NORTH", "expected_command": "FLEX NORTH", "tags": ["mission_f10", "vaicom_identifier"]}
+{"raw_stt": "Request a FLEX NORTH", "expected_command": "FLEX NORTH", "tags": ["mission_f10", "request_alias"]}
+{"raw_stt": "FLEX WEST", "expected_command": "FLEX WEST", "tags": ["mission_f10", "ai_atc", "clean"]}
+{"raw_stt": "DREAM 7", "expected_command": "DREAM 7", "tags": ["mission_f10", "ai_atc", "clean"]}
+{"raw_stt": "FYTTR 7", "expected_command": "FYTTR 7", "tags": ["mission_f10", "ai_atc", "clean"]}
+{"raw_stt": "dream seven", "expected_command": "DREAM 7", "tags": ["mission_f10", "ai_atc", "number_form"]}
+{"raw_stt": "mormon mesa eight", "expected_command": "MORMON MESA 8", "tags": ["mission_f10", "ai_atc", "number_form"]}
+{"raw_stt": "Action DREAM 7", "expected_command": "DREAM 7", "tags": ["mission_f10", "ai_atc", "vaicom_identifier"]}
+{"raw_stt": "Request a MORMON MESA 8", "expected_command": "MORMON MESA 8", "tags": ["mission_f10", "ai_atc", "request_alias"]}
+{"raw_stt": "Voice command assist", "expected_command": "Voice command assist", "tags": ["mission_f10", "ai_atc", "clean", "real_operator", "live_dispatch"]}
+{"raw_stt": "select waypoint 3 4", "expected_command": "select waypoint 3 4", "tags": ["digit_guard", "number_form"]}
+{"raw_stt": "squawk 0 1 2 3", "expected_command": "squawk 0 1 2 3", "tags": ["digit_guard", "number_form"]}
