@@ -230,8 +230,13 @@ def test_lua_empty_table_encoding_is_accepted_as_an_empty_entry_list() -> None:
 def test_heartbeat_silence_invalidates_the_settled_map() -> None:
     updates: list[int] = []
     errors: list[str] = []
+    silences: list[str] = []
     listener = MissionMenuListener(
-        port=0, debounce_seconds=0, on_update=updates.append, on_error=errors.append
+        port=0,
+        debounce_seconds=0,
+        on_update=updates.append,
+        on_error=errors.append,
+        on_silence=silences.append,
     )
     listener._handle_datagram(_datagram([_entry("FLEX NORTH", 0)], aircraft="F-4E-45MC"))
     assert listener.get_menu() == {"FLEX NORTH": 0}
@@ -247,16 +252,18 @@ def test_heartbeat_silence_invalidates_the_settled_map() -> None:
     assert health.session_id is None
     assert health.revision is None
     assert health.current_aircraft is None
-    assert health.error is not None and "DCS menu link lost" in health.error
+    assert health.error is not None and "not sending its F10 menu" in health.error
     assert updates == [1, 0]
-    assert len(errors) == 1 and "DCS menu link lost" in errors[0]
+    # Silence is normal in the main menu and while a mission loads: it is not a warning.
+    assert errors == []
+    assert silences == [health.error]
 
 
-def test_heartbeat_silence_warns_only_once() -> None:
-    errors: list[str] = []
+def test_heartbeat_silence_is_reported_only_once() -> None:
+    silences: list[str] = []
     updates: list[int] = []
     listener = MissionMenuListener(
-        port=0, debounce_seconds=0, on_update=updates.append, on_error=errors.append
+        port=0, debounce_seconds=0, on_update=updates.append, on_silence=silences.append
     )
     listener._handle_datagram(_datagram([_entry("FLEX NORTH", 0)]))
     base = listener._last_datagram_monotonic
@@ -265,7 +272,7 @@ def test_heartbeat_silence_warns_only_once() -> None:
     listener._check_staleness(now=base + MENU_STALE_AFTER_SECONDS + 1)
     listener._check_staleness(now=base + MENU_STALE_AFTER_SECONDS + 60)
 
-    assert len(errors) == 1
+    assert len(silences) == 1
     assert updates == [1, 0]
 
 
@@ -329,8 +336,8 @@ def test_colliding_session_id_with_a_lower_revision_does_not_refresh_liveness() 
     # across a DCS restart. The new process restarts revision at 1, so its datagrams are
     # rejected by the revision floor — stamping liveness for them would keep the PREVIOUS
     # process's ActionIndex map dispatchable forever. The TTL must still expire.
-    errors: list[str] = []
-    listener = MissionMenuListener(port=0, debounce_seconds=0, on_error=errors.append)
+    silences: list[str] = []
+    listener = MissionMenuListener(port=0, debounce_seconds=0, on_silence=silences.append)
     listener._handle_datagram(_datagram([_entry("OLD MISSION", 0)], revision=7))
     assert listener.get_menu() == {"OLD MISSION": 0}
     listener._last_datagram_monotonic = 0.0
@@ -345,7 +352,7 @@ def test_colliding_session_id_with_a_lower_revision_does_not_refresh_liveness() 
 
     assert listener.get_menu() == {}
     assert listener.get_health().runtime_confirmed is False
-    assert len(errors) == 1 and "DCS menu link lost" in errors[0]
+    assert len(silences) == 1 and "not sending its F10 menu" in silences[0]
 
     # The invalidation reset the session/revision floor, so the colliding process's next
     # snapshot re-establishes the map without any restart.
@@ -506,7 +513,7 @@ def test_replayed_stale_overflow_marker_after_a_commit_earns_no_liveness() -> No
     listener._check_staleness(now=MENU_STALE_AFTER_SECONDS + 1.0)
 
     assert listener.get_menu() == {}
-    assert any("link lost" in message for message in errors)
+    assert "not sending" in (listener.get_health().error or "")
 
 
 def test_current_oversized_revision_heartbeat_still_refreshes_liveness_and_warns_once() -> None:
@@ -560,8 +567,8 @@ def test_overflow_marker_newer_than_the_pending_snapshot_still_wins() -> None:
 
 
 def test_colliding_session_stale_overflow_marker_lets_the_ttl_expire() -> None:
-    errors: list[str] = []
-    listener = MissionMenuListener(port=0, debounce_seconds=0, on_error=errors.append)
+    silences: list[str] = []
+    listener = MissionMenuListener(port=0, debounce_seconds=0, on_silence=silences.append)
     listener._handle_datagram(_datagram([_entry("FLEX NORTH", 0)], revision=5))
     base = listener._last_datagram_monotonic
     assert base is not None
@@ -572,7 +579,7 @@ def test_colliding_session_stale_overflow_marker_lets_the_ttl_expire() -> None:
     listener._check_staleness(now=base + MENU_STALE_AFTER_SECONDS + 1)
 
     assert listener.get_menu() == {}
-    assert any("link lost" in message for message in errors)
+    assert any("not sending" in message for message in silences)
 
 
 def test_overflow_marker_rewarns_after_a_ttl_invalidation() -> None:
@@ -582,11 +589,11 @@ def test_overflow_marker_rewarns_after_a_ttl_invalidation() -> None:
     base = listener._last_datagram_monotonic
     assert base is not None
     listener._check_staleness(now=base + MENU_STALE_AFTER_SECONDS + 1)
-    assert len(errors) == 2  # overflow, then link lost
+    assert len(errors) == 1  # the overflow; silence is not an error
 
     listener._handle_datagram(_overflow_marker(revision=2))
 
-    assert len(errors) == 3
+    assert len(errors) == 2
     health = listener.get_health()
     assert health.error is not None and "too large" in health.error
 
@@ -875,9 +882,9 @@ def test_invalid_datagram_flood_does_not_starve_the_ttl(
     # Invalid datagrams never stamp liveness; arriving faster than the 1s receive tick
     # they used to consume every iteration without a staleness evaluation.
     updates: list[int] = []
-    errors: list[str] = []
+    silences: list[str] = []
     listener = MissionMenuListener(
-        port=0, debounce_seconds=0, on_update=updates.append, on_error=errors.append
+        port=0, debounce_seconds=0, on_update=updates.append, on_silence=silences.append
     )
     listener._handle_datagram(_datagram([_entry("FLEX NORTH", 0)]))
     assert listener.get_menu() == {"FLEX NORTH": 0}
@@ -890,7 +897,7 @@ def test_invalid_datagram_flood_does_not_starve_the_ttl(
     assert listener.get_menu() == {}
     assert listener.get_entries() == ()
     assert listener.get_health().runtime_confirmed is False
-    assert len(errors) == 1 and "DCS menu link lost" in errors[0]
+    assert len(silences) == 1 and "not sending its F10 menu" in silences[0]
     assert updates == [1, 0]
 
 

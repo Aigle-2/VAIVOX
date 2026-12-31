@@ -475,6 +475,46 @@ class VocabularyGenerator(Protocol):
 
 
 @runtime_checkable
+class FlightPrograms(Protocol):
+    """The programs a flight needs (ADR-0017).
+
+    Methods returning ``str | None`` return the problem to show the pilot, or ``None``.
+    """
+
+    def dcs_is_running(self) -> bool:
+        """Return whether DCS is running."""
+        ...
+
+    def open_voiceattack(self) -> str | None:
+        """Open VoiceAttack, unless it is already running."""
+        ...
+
+    def voiceattack_is_ready(self) -> bool:
+        """Return whether the VAIVOX plugin answers in VoiceAttack."""
+        ...
+
+    def vaicom_is_ready(self) -> bool:
+        """Return whether VAICOM has finished writing the DCS files, or is not installed."""
+        ...
+
+    def prepare_radio_panel(self) -> str | None:
+        """Put the F10 hook in the DCS radio panel, when the live menu is on."""
+        ...
+
+    def advice(self) -> Sequence[str]:
+        """Return what the pilot should fix some day, such as an outdated program."""
+        ...
+
+    def open_srs(self) -> str | None:
+        """Open SRS when the pilot asked for it, unless it is already running."""
+        ...
+
+    def open_dcs(self) -> str | None:
+        """Open DCS."""
+        ...
+
+
+@runtime_checkable
 class Clock(Protocol):
     """Driven port: read the current time (injected so timing is testable)."""
 

@@ -21,7 +21,7 @@ import re
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
-from threading import Event
+from threading import Event, Lock
 
 from vaivox.infrastructure.dcs.menu_listener import DEFAULT_MENU_PORT
 
@@ -79,6 +79,9 @@ _BLOCK_RE = re.compile(
     r"\n*-- VAIVOX_F10_HOOK v\d+ BEGIN\b.*?-- VAIVOX_F10_HOOK v\d+ END[^\n]*\n?",
     re.DOTALL,
 )
+
+#: Opens VAICOM's own code in the panel, once per copy.
+_VAICOM_CODE_RE = re.compile(r"^base\.vaicom\.init\s*=\s*\{", re.MULTILINE)
 
 _HOOK_TEMPLATE = """-- VAIVOX_F10_HOOK {version} BEGIN  (auto-managed by VAIVOX; do not edit)
 -- Publishes the live F10 menu to VAIVOX via UDP. The file mirror is diagnostic only;
@@ -420,9 +423,14 @@ class DcsHookInstaller:
         """
         self._panel_path = panel_path
         self._port = port
+        # The monitor and the "Launch DCS" action may both repair the panel.
+        self._lock = Lock()
 
     def ensure_installed(self) -> str:
         """Idempotently (re)install the current hook block; return a status reason.
+
+        Blank lines at the end of the file do not count as a change: VAICOM 3.2 and later
+        keeps the block but adds one each time VoiceAttack starts or closes.
 
         The panel is decoded **strictly**: any non-UTF-8 byte (a mod, a localized edit)
         makes the self-heal fail loud without rewriting, instead of silently destroying
@@ -435,6 +443,10 @@ class DcsHookInstaller:
             ``"updated"`` (replaced an older/edited block), ``"panel not found"``, or
             ``"error: ..."`` — all non-raising so a startup caller degrades cleanly.
         """
+        with self._lock:
+            return self._ensure_installed()
+
+    def _ensure_installed(self) -> str:
         if not self._panel_path.is_file():
             return "panel not found"
         try:
@@ -460,7 +472,7 @@ class DcsHookInstaller:
         had_block = "VAIVOX_F10_HOOK" in original
         base_content = _BLOCK_RE.sub("", original).rstrip("\n")
         desired = f"{base_content}\n\n{render_hook(self._port)}\n"
-        if desired == original:
+        if desired.rstrip("\n") == original.rstrip("\n"):
             return "already current"
         backup_error = self._ensure_backup(raw)
         if backup_error is not None:
@@ -563,6 +575,19 @@ def discover_panel_path(dcs_install_dir: str | None) -> Path | None:
     return panel if panel.is_file() else None
 
 
+def has_duplicate_vaicom_code(panel_path: Path) -> bool:
+    """Return whether VAICOM's code is in the panel more than once.
+
+    The upgrade to VAICOM 3.2 can leave the previous version's code after the new one. The
+    last copy wins, so DCS then runs the old one.
+    """
+    try:
+        text = panel_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return len(_VAICOM_CODE_RE.findall(text)) > 1
+
+
 def discover_dcs_install_dir() -> str | None:
     """Best-effort discovery of the DCS World base install dir (ADR-0012).
 
@@ -641,16 +666,11 @@ def _steam_dcs_roots_from_vdf(vdf_text: str) -> list[str]:
     return [str(Path(p) / "steamapps" / "common" / "DCSWorld") for p in (*owning, *others)]
 
 
-def is_dcs_running() -> bool:
-    """Return whether a ``DCS.exe`` process is currently running (Windows; best effort).
-
-    Used to decide whether a freshly (re)installed hook needs the user to **restart DCS
-    now**: DCS loads the radio panel once at startup, so a running DCS holds the pre-hook
-    panel — and dispatching against its stale menu can fire the wrong F10 action (ADR-0012).
-    """
+def is_process_running(image_name: str) -> bool:
+    """Return whether a program such as ``DCS.exe`` is running (Windows; best effort)."""
     try:
         completed = subprocess.run(
-            ["tasklist", "/FI", "IMAGENAME eq DCS.exe", "/NH"],
+            ["tasklist", "/FI", f"IMAGENAME eq {image_name}", "/NH"],
             capture_output=True,
             text=True,
             timeout=5,
@@ -658,4 +678,14 @@ def is_dcs_running() -> bool:
         )
     except (OSError, subprocess.SubprocessError):
         return False
-    return "DCS.exe" in completed.stdout
+    return image_name.casefold() in completed.stdout.casefold()
+
+
+def is_dcs_running() -> bool:
+    """Return whether a ``DCS.exe`` process is currently running (Windows; best effort).
+
+    Used to decide whether a freshly (re)installed hook needs the user to **restart DCS
+    now**: DCS loads the radio panel once at startup, so a running DCS holds the pre-hook
+    panel — and dispatching against its stale menu can fire the wrong F10 action (ADR-0012).
+    """
+    return is_process_running("DCS.exe")

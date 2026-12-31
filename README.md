@@ -58,7 +58,11 @@ You do not need Python, Git, or any developer tool.
 5. Connect your push-to-talk buttons to VAIVOX with the
    [VAICOM guide](./VAICOM%20PRO/VAICOM_INTEGRATION.md). Without VAICOM, create the
    [recording commands](#4-create-recording-commands) instead.
-6. Double-click `VAIVOX.exe`, then start DCS.
+6. Double-click `VAIVOX.exe`, then click **Launch DCS**.
+
+**Launch DCS** opens VoiceAttack, waits until VAICOM is ready, then opens DCS. If something is
+missing, it tells you and asks before going on. To start the programs yourself, keep this order:
+VoiceAttack, VAIVOX, then DCS. DCS reads the file that VAICOM and VAIVOX change only when it starts.
 
 The programs are not signed, so Windows may show "Windows protected your PC". Choose **More info**,
 then **Run anyway**.
@@ -177,6 +181,10 @@ The default values should cover most cases but can be changed:
 - `vaicom_f10_host` / `vaicom_f10_port` - Where F10 action datagrams are sent (defaults `127.0.0.1:33491`).
 - `vaicom_f10_menu_port` - UDP port receiving the DCS hook's menu snapshots (default `33493`).
 - `dcs_install_dir` - DCS World install root override. Leave empty to auto-discover via the registry and Steam.
+- `launch_srs` - **Launch DCS** also opens SRS (also in the Settings window). Defaults to `false`.
+- `dcs_launch_target` - What **Launch DCS** opens instead of DCS, e.g. a shortcut with your own options. Empty by default.
+- `dcs_skip_launcher` - **Launch DCS** goes straight to the DCS main menu, without the version choice in Steam and the DCS launcher. Defaults to `true`; set it to `false` to choose VR there, for example.
+- `check_updates` - **Launch DCS** asks GitHub whether a newer VAICOM or SRS was published, and only tells you. Defaults to `true`.
 - `api_enabled` / `api_host` / `api_port` / `api_token` / `api_actions_enabled` / `api_max_post_bytes` - Optional localhost introspection API (ADR-0010), off by default. Mutating actions additionally require `api_actions_enabled=true`.
 - `telemetry_enabled` - Local-only reconciliation telemetry (ADR-0006). Defaults to `true`.
 - `vocab_auto_learn` - `false` by default (recommended): near-miss learning proposals are only logged for human review (see `GET /near-misses`). When `true`, proposals are written automatically as LEARNED entries — score-gated, merged by term, capped with LRU eviction, and reversible via the gated `POST /vocabulary/forget` action.

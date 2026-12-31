@@ -13,7 +13,8 @@ Quick start
    https://github.com/Aigle-2/VAIVOX/blob/main/VAICOM%20PRO/VAICOM_INTEGRATION.md
    Without VAICOM, import "VoiceAttack\VAIVOX - VA Profile.vap" and make sure its
    "Start VAIVOX Recording" and "Stop VAIVOX Recording" actions point to the VAIVOX plugin.
-5. Double-click "VAIVOX.exe".
+5. Double-click "VAIVOX.exe", then click "Launch DCS": it opens VoiceAttack, waits for VAICOM,
+   then opens DCS.
 6. Keep the "_internal" folder next to the exe.
 
 The programs are not signed: if Windows shows "Windows protected your PC", choose

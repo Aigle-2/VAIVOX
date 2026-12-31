@@ -13,6 +13,7 @@ from vaivox.infrastructure.dcs.hook_installer import (
     DcsHookInstaller,
     _steam_dcs_roots_from_vdf,
     discover_panel_path,
+    has_duplicate_vaicom_code,
     is_dcs_running,
     render_hook,
 )
@@ -164,6 +165,37 @@ def test_monitor_reinstalls_hook_removed_by_a_late_vaicom_rewrite(tmp_path: Path
     assert "-- VAICOM PRO server-side script" in text
     assert text.count("VAIVOX_F10_HOOK") == 2
     assert text.rfind("VAIVOX_F10_HOOK") > text.rfind("base.vaicom")
+
+
+def test_blank_lines_added_by_vaicom_are_not_a_change(tmp_path: Path) -> None:
+    """Real regression: VAICOM 3.2 adds one each time VoiceAttack starts or closes.
+
+    VAIVOX rewrote the hook and, with DCS running, wrongly asked the pilot to restart it.
+    """
+    panel = _panel(tmp_path)
+    installer = DcsHookInstaller(panel, 33493)
+    installer.ensure_installed()
+
+    for _start in range(3):
+        rewritten = panel.read_text(encoding="utf-8") + "\n"
+        panel.write_text(rewritten, encoding="utf-8")
+        assert installer.ensure_installed() == "already current"
+        assert panel.read_text(encoding="utf-8") == rewritten
+
+
+def test_vaicom_code_left_by_an_upgrade_is_detected(tmp_path: Path) -> None:
+    """Real case (VAICOM 3.2.0.3, 2026-12-10): the previous version's code came after the new."""
+    code = "base.vaicom.init = {\n}\n"
+    managed = (
+        "-- VAICOM_MANAGED_BLOCK_START:RadioCommandDialogsPanel\n"
+        f"{code}-- VAICOM_MANAGED_BLOCK_END:RadioCommandDialogsPanel\n"
+    )
+    panel = _panel(tmp_path, f"{_STOCK}\n{managed}\n{render_hook()}")
+    assert not has_duplicate_vaicom_code(panel)
+
+    panel.write_text(f"{_STOCK}\n{managed}\n{code}\n{render_hook()}", encoding="utf-8")
+    assert has_duplicate_vaicom_code(panel)
+    assert not has_duplicate_vaicom_code(tmp_path / "missing.lua")
 
 
 def test_non_utf8_panel_is_never_rewritten(

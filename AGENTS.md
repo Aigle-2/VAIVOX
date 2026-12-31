@@ -185,7 +185,8 @@ but never anything that does I/O (sockets, files, mic, network, UI).
     the live handshake without trusting disk or restarting DCS. An active listener ignores
     the duplicate revision without invalidating its handles. The heartbeat also carries a
     **TTL**: no hook datagram for >12.5s (2.5× the 5s interval) invalidates the live map —
-    handles cleared, overlay emptied, "DCS menu link lost" warned once — and a resumed
+    handles cleared, overlay emptied, reported as a plain detail because the hook is also silent in
+    the main menu and while a mission loads (`on_silence`, not `on_error`) — and a resumed
     heartbeat re-establishes the handshake without a restart. The receive loop itself is
     **fail-closed**: an unexpected socket error kills the loop *and* immediately invalidates
     the settled map (same effects as a TTL expiry), reported once via `on_error` — listener
@@ -281,7 +282,7 @@ but never anything that does I/O (sockets, files, mic, network, UI).
     add an aircraft there). Several possible answers reject with the choice to say. A command of
     another aircraft said word for word is still sent, with a warning, because it may be a
     command of the pilot's own profile. An unknown aircraft changes nothing. The hook (v12)
-    reads the aircraft from `DCS.getPlayerUnitType`; **not yet confirmed in a live mission**.
+    reads the aircraft from `DCS.getPlayerUnitType`, confirmed in a live mission (`F-4E-45MC`).
     Gate: `tests/eval/test_aircraft_eval.py`.
   - **Agent API/MCP** (ADR-0010) ✅ read API **+ gated actions + MCP**: introspection
     endpoints `/status`, `/metrics`, `/reconciliations`, `/vocabulary` + `POST
@@ -302,6 +303,15 @@ but never anything that does I/O (sockets, files, mic, network, UI).
     `list_commands` fall back to the saved files. The API refuses requests from web pages. The wheel
     carries the default files (`vaivox/defaults`) so `uvx` can run the server. A new requirement goes
     into the check **and** `docs/AI_AGENTS.md`, which the release ZIP ships as `AGENTS.md`.
+  - **Launch DCS** (ADR-0017) ✅: `application/launch_dcs.py` holds the order (VoiceAttack → VAICOM ready
+    → hook → SRS → DCS) over the `FlightPrograms` port; `infrastructure/dcs/flight_programs.py` finds,
+    checks and opens the programs. VAICOM counts as ready when UDP port 33492 is open: it opens it after
+    writing the DCS files. VAICOM rewrites the panel at each VoiceAttack start **and** exit; since 3.2 it
+    keeps VAIVOX's block and adds a blank line, which `ensure_installed` ignores.
+    `dcs_skip_launcher` (default on) skips Steam's version choice and the DCS launcher.
+    `has_duplicate_vaicom_code` detects the old copy a VAICOM upgrade can leave. Confirmed on a real
+    install on 2026-12-31 (VoiceAttack without administrator rights), up to the loaded mission; F10
+    items were not seen, as nobody could press "Fly".
   - **Return channel** (ADR-0006) ✅ both sides: the C# plugin (`plugin/VaivoxVAPlugin/`)
     replies one JSON line `{ text, matched, resolved_command }` on the command socket right
     after `Command.Exists` (before `Command.Execute`); `VoiceAttackCommandSink.send` reads it

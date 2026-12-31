@@ -35,3 +35,4 @@ new reconciliation features are built on top of it.
 | [0014](0014-one-time-command-translation.md) | One-time command translation for other languages | Accepted |
 | [0015](0015-aircraft-specific-commands.md) | Aircraft-specific commands | Accepted |
 | [0016](0016-ai-agents-install-and-control.md) | Let AI agents install and control VAIVOX | Accepted |
+| [0017](0017-launch-dcs-in-order.md) | Launch the flight programs in order | Accepted |

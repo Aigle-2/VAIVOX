@@ -35,7 +35,8 @@ class VaivoxSettings:
         verbose_f10_logging: bool,
         model_settings: ModelSettings,
         language_settings: LanguageSettings,
-        save_settings: Callable[[float, bool, ModelSettings, LanguageSettings], bool],
+        launch_srs: bool,
+        save_settings: Callable[[float, bool, ModelSettings, LanguageSettings, bool], bool],
     ) -> None:
         """Build and display the settings modal.
 
@@ -45,8 +46,9 @@ class VaivoxSettings:
             verbose_f10_logging: The current ``mission_f10_verbose_logging`` flag.
             model_settings: The current AI fallback settings.
             language_settings: The other languages the pilot speaks.
+            launch_srs: Whether "Launch DCS" also opens SRS.
             save_settings: Callback invoked with ``(score, verbose_f10_logging,
-                model_settings, language_settings)`` on OK; returns ``True``
+                model_settings, language_settings, launch_srs)`` on OK; returns ``True``
                 when the settings were saved (closing the modal).
         """
         from tkinter import LEFT, BooleanVar, StringVar, font
@@ -75,6 +77,7 @@ class VaivoxSettings:
 
         score = StringVar(value=f"{required_score:.1f}")
         verbose = BooleanVar(value=verbose_f10_logging)
+        srs = BooleanVar(value=launch_srs)
         error = StringVar(value="")
         custom_font = font.Font(family="GG Sans", size=11)
 
@@ -89,6 +92,15 @@ class VaivoxSettings:
             verbose_frame,
             text="Verbose F10 command-pull logging",
             variable=verbose,
+            bootstyle="round-toggle",
+        ).pack(side=LEFT, padx=5)
+
+        srs_frame = Frame(modal)
+        srs_frame.pack(pady=(4, 8), padx=16, fill="x")
+        Checkbutton(
+            srs_frame,
+            text='"Launch DCS" also starts SRS',
+            variable=srs,
             bootstyle="round-toggle",
         ).pack(side=LEFT, padx=5)
 
@@ -209,7 +221,7 @@ class VaivoxSettings:
             if problem is not None:
                 error.set(problem)
                 return
-            if self.save_settings(parsed, bool(verbose.get()), chosen, languages):
+            if self.save_settings(parsed, bool(verbose.get()), chosen, languages, bool(srs.get())):
                 modal.destroy()
 
         Button(

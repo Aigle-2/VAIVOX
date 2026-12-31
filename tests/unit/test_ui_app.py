@@ -91,7 +91,7 @@ def test_save_settings_refuses_a_revert_guaranteed_score_without_persisting():
     app.writer = FakeWriter()
     app.config = FakeConfigStore()
 
-    saved = VaivoxApp.save_settings(app, 55.0, False, ModelSettings(), LanguageSettings())
+    saved = VaivoxApp.save_settings(app, 55.0, False, ModelSettings(), LanguageSettings(), False)
 
     assert saved is False
     assert app.config.saved == []  # nothing persisted, nothing to revert
@@ -150,6 +150,7 @@ def test_save_settings_persists_the_ai_fallback_choice():
         False,
         ModelSettings(enabled=True, provider="mistral", model="some-model"),
         LanguageSettings(enabled=True, codes=("fr", "de")),
+        launch_srs=True,
     )
 
     saved = app.config.saved[0]
@@ -158,5 +159,6 @@ def test_save_settings_persists_the_ai_fallback_choice():
     assert saved["llm_model"] == "some-model"
     assert saved["llm_translation_enabled"] == "true"
     assert saved["llm_languages"] == "fr,de"
+    assert saved["launch_srs"] == "true"
     assert translations == [True]
     assert "AI fallback on (mistral)" in app.writer.lines[-1][0]

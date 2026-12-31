@@ -25,6 +25,7 @@ READY = InstallationFacts(
     dcs_dir="C:/DCS",
     live_menu_enabled=True,
     dcs_hook_installed=True,
+    damaged_panel=None,
     voiceattack_dir="C:/VoiceAttack 2",
     plugin_dir="C:/Apps/VAIVOX",
     plugin_installed=True,
@@ -68,6 +69,7 @@ def test_a_complete_installation_only_leaves_what_the_user_must_confirm():
         ({"stt_key_present": False}, "speech_to_text", "missing", "user"),
         ({"command_count": 0}, "commands", "warning", "agent"),
         ({"dcs_hook_installed": False}, "dcs_f10_menu", "warning", "agent"),
+        ({"damaged_panel": "C:/DCS/panel.lua"}, "dcs_f10_menu", "warning", "user"),
         ({"app_running": False}, "vaivox_running", "warning", "agent"),
         ({"api_enabled": False}, "agent_access", "warning", "user"),
     ],
@@ -104,7 +106,7 @@ def computer(monkeypatch, tmp_path):
     monkeypatch.setenv("ELEVENLABS_API_KEY", "very-secret")
     monkeypatch.setattr(installation, "discover_dcs_install_dir", lambda: None)
     monkeypatch.setattr(vaicom_generator_core, "discover_vaicom_root", lambda: None)
-    monkeypatch.setattr(installation, "_is_listening", lambda _host, _port: False)
+    monkeypatch.setattr(installation, "is_listening", lambda _host, _port: False)
     (tmp_path / "settings.cfg").write_text("stt_backend=elevenlabs\n", encoding="utf-8")
     return tmp_path
 

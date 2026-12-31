@@ -16,12 +16,17 @@ again, so 0.11.0 is newer than 1.2.2.
   measured.
 - **Commands of your aircraft.** VAIVOX detects the aircraft you fly and ignores the commands of the
   others. In the F-4E, "Place the wheelchocks" sends the F-4E's own command.
+- **Launch DCS**, a button that opens VoiceAttack, waits for VAICOM, then opens DCS, and SRS if you ask
+  for it. DCS goes straight to its main menu; `dcs_skip_launcher=false` brings back Steam's version choice
+  and the DCS launcher. The button also tells you when VAICOM or SRS is outdated.
 - **AI agents** such as Claude Code or Codex can install VAIVOX with you, explain why a command failed,
   and, if you allow it, send commands. See [the guide](docs/AI_AGENTS.md).
 - **ElevenLabs Scribe v3**, with `elevenlabs_model=scribe_v3`. Scribe v2 stays the default.
 
 ### Fixed
 
+- With VAICOM 3.2, VAIVOX asked to restart DCS each time VoiceAttack started or closed.
+- VAIVOX warned "DCS menu link lost" in the DCS main menu and while a mission was loading.
 - A command that vaguely resembled an item of the mission's F10 menu could be dropped.
 - Commands beyond the first 2,000 were missing from the generated vocabulary. It is regenerated
   once, at the first start.

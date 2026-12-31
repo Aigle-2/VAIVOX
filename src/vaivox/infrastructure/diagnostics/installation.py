@@ -8,7 +8,6 @@ who can do it. API keys are only reported as present or absent.
 from __future__ import annotations
 
 import os
-import socket
 import sys
 from dataclasses import dataclass
 from enum import StrEnum
@@ -16,9 +15,15 @@ from pathlib import Path
 
 from vaivox import __version__
 from vaivox.infrastructure.config.settings import VaivoxConfiguration
+from vaivox.infrastructure.dcs.flight_programs import (
+    DUPLICATE_VAICOM_CODE,
+    is_listening,
+    repair_panel_advice,
+)
 from vaivox.infrastructure.dcs.hook_installer import (
     discover_dcs_install_dir,
     discover_panel_path,
+    has_duplicate_vaicom_code,
 )
 from vaivox.infrastructure.vocabulary import vaicom_generator_core
 from vaivox.infrastructure.vocabulary.command_catalog import load_command_catalog
@@ -85,6 +90,7 @@ class InstallationFacts:
     dcs_dir: str | None
     live_menu_enabled: bool
     dcs_hook_installed: bool
+    damaged_panel: str | None
     voiceattack_dir: str | None
     plugin_dir: str
     plugin_installed: bool
@@ -126,6 +132,7 @@ def collect_facts(config: VaivoxConfiguration) -> InstallationFacts:
         dcs_dir=str(dcs_dir) if panel else None,
         live_menu_enabled=config.get_bool_setting("vaicom_f10_live_menu", True),
         dcs_hook_installed=panel is not None and _contains(panel, b"VAIVOX_F10_HOOK"),
+        damaged_panel=str(panel) if panel and has_duplicate_vaicom_code(panel) else None,
         voiceattack_dir=str(voiceattack_dir) if voiceattack_dir else None,
         plugin_dir=str(plugin_dir),
         plugin_installed=(plugin_dir / _PLUGIN_DLL).is_file(),
@@ -139,10 +146,8 @@ def collect_facts(config: VaivoxConfiguration) -> InstallationFacts:
         stt_key_name=key_name,
         stt_key_present=key_name is not None and _environment_variable_is_set(key_name),
         command_count=len(load_command_catalog(config.app_data_location)),
-        app_running=_is_listening(config.get_control_host(), config.get_control_port()),
-        plugin_listening=_is_listening(
-            config.get_voiceattack_host(), config.get_voiceattack_port()
-        ),
+        app_running=is_listening(config.get_control_host(), config.get_control_port()),
+        plugin_listening=is_listening(config.get_voiceattack_host(), config.get_voiceattack_port()),
         api_enabled=config.get_bool_setting("api_enabled", False),
         api_actions_enabled=config.get_bool_setting("api_actions_enabled", False),
     )
@@ -297,6 +302,14 @@ def _speech_check(facts: InstallationFacts) -> Check:
 
 
 def _dcs_hook_check(facts: InstallationFacts) -> Check:
+    if facts.damaged_panel is not None:
+        return Check(
+            "dcs_f10_menu",
+            CheckStatus.WARNING,
+            DUPLICATE_VAICOM_CODE,
+            repair_panel_advice(Path(facts.damaged_panel)),
+            Actor.USER,
+        )
     if not facts.live_menu_enabled:
         return Check(
             "dcs_f10_menu", CheckStatus.OK, "Turned off by the user (vaicom_f10_live_menu=false)"
@@ -333,15 +346,6 @@ def _agent_access_check(facts: InstallationFacts) -> Check:
 def _contains(path: Path, text: bytes) -> bool:
     try:
         return text in path.read_bytes()
-    except OSError:
-        return False
-
-
-def _is_listening(host: str, port: int) -> bool:
-    """Whether a program listens on ``port``. Both VAIVOX listeners ignore an empty connection."""
-    try:
-        with socket.create_connection((host, port), timeout=0.5):
-            return True
     except OSError:
         return False
 

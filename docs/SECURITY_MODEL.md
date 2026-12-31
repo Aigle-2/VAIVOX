@@ -53,6 +53,12 @@ once per language, to translate them.
 - The model can only pick from the shortlist. VAIVOX then checks numbers and negations, and
   never offers `Eject` commands.
 
+## Update Check
+
+When you click **Launch DCS**, VAIVOX asks `api.github.com` for the latest version of VAICOM and SRS,
+if they are installed. It sends nothing about you or your computer beyond the request itself, and it
+installs nothing. Set `check_updates=false` in `settings.cfg` to turn it off (ADR-0017).
+
 ## Telemetry
 
 Telemetry is local-only and enabled by default. It writes reconciliation records,

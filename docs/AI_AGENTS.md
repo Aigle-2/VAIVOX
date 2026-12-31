@@ -83,7 +83,8 @@ Expand-Archive VAIVOX.zip -DestinationPath .
 | VoiceAttack plugin | Agent | Below |
 | VoiceAttack options: speech recognition off, plugins on | User | [README, steps 1 and 2](https://github.com/Aigle-2/VAIVOX#configuring-voiceattack) |
 | Push-to-talk buttons, VAICOM keywords | User | [VAICOM guide](https://github.com/Aigle-2/VAIVOX/blob/main/VAICOM%20PRO/VAICOM_INTEGRATION.md): give the steps one at a time |
-| Start VAIVOX, then DCS | Agent | `Start-Process .\VAIVOX.exe` |
+| Start VAIVOX | Agent | `Start-Process .\VAIVOX.exe` |
+| Start the flight | User | Click **Launch DCS** in VAIVOX: it opens VoiceAttack, then DCS, in the right order |
 
 To install the plugin, ask the user to close VoiceAttack, then copy two files. Do not run
 `Install VAIVOX VoiceAttack Plugin.exe` yourself: it needs administrator rights and waits for a key.

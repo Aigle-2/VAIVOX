@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from threading import Event, Lock, Thread
 
 from vaivox.application.interpret_command import InterpretCommand
+from vaivox.application.launch_dcs import LaunchDcs
 from vaivox.application.learn_from_outcome import ApplyPolicy, LearnFromOutcome
 from vaivox.application.ports import (
     AudioRecorder,
@@ -69,6 +70,7 @@ from vaivox.domain.reconciliation.snapper import (
 from vaivox.infrastructure.api.introspection import IntrospectionServer
 from vaivox.infrastructure.audio.recorder import SoundDeviceRecorder
 from vaivox.infrastructure.config.settings import VaivoxConfiguration
+from vaivox.infrastructure.dcs.flight_programs import WindowsFlightPrograms
 from vaivox.infrastructure.dcs.hook_installer import (
     DcsHookInstaller,
     discover_dcs_install_dir,
@@ -145,6 +147,7 @@ class WiredApp:
             UI commands browser.
         translate_commands: The one-time translation of the command list (ADR-0014). A
             no-op unless other languages are selected.
+        launch_dcs: Opens VoiceAttack, SRS, and DCS in the right order (ADR-0017).
         api_server: The introspection API server, or ``None`` when disabled.
         menu_listener: The live F10 menu UDP listener (ADR-0012), or ``None`` when the live
             menu is disabled. The entry point starts it on a daemon thread.
@@ -165,6 +168,7 @@ class WiredApp:
     get_mission_display_phrases: Callable[[], tuple[str, ...]]
     get_current_aircraft: Callable[[], str | None]
     translate_commands: TranslateCommands
+    launch_dcs: LaunchDcs
     api_server: IntrospectionServer | None = None
     menu_listener: MissionMenuListener | None = None
     hook_installer: DcsHookInstaller | None = None
@@ -254,6 +258,7 @@ def build(
                 lambda: mission_refresh_holder[0] if mission_refresh_holder else None,
             ),
             on_error=lambda message: reporter.report(message, StatusLevel.WARNING),
+            on_silence=lambda message: reporter.report(message, StatusLevel.DETAIL),
         )
         live_index = menu_listener.get_menu
         live_entries = menu_listener.get_entries
@@ -526,6 +531,9 @@ def build(
         get_mission_display_phrases=get_mission_display_phrases,
         get_current_aircraft=get_current_aircraft,
         translate_commands=translate_commands,
+        launch_dcs=LaunchDcs(
+            WindowsFlightPrograms(config, hook_installer), reporter, exit_event.wait
+        ),
         api_server=api_server,
         menu_listener=menu_listener,
         hook_installer=hook_installer,

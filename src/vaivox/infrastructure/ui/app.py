@@ -14,7 +14,9 @@ import subprocess
 import sys
 import threading
 import traceback
+from collections.abc import Sequence
 from os import path
+from queue import Empty, SimpleQueue
 from threading import Event
 from typing import TYPE_CHECKING, Any, cast
 
@@ -162,8 +164,15 @@ class VaivoxApp:
 
         toolbar = Frame(shell, style="Toolbar.TFrame")
         toolbar.grid(row=1, column=0, sticky=NSEW, pady=(10, 8))
-        toolbar.grid_columnconfigure(6, weight=1)
+        toolbar.grid_columnconfigure(7, weight=1)
 
+        self.launch_button: Any = Button(
+            toolbar,
+            text="Launch DCS",
+            style="success.TButton",
+            command=self.launch_dcs_from_ui,
+        )
+        self.launch_button.grid(row=0, column=0, sticky=W, padx=(0, 8))
         add_word_mapping_button = Button(
             toolbar,
             text="Add mapping",
@@ -172,38 +181,38 @@ class VaivoxApp:
             compound=LEFT,
             command=self.add_word_mapping,
         )
-        add_word_mapping_button.grid(row=0, column=0, sticky=W, padx=(0, 8))
+        add_word_mapping_button.grid(row=0, column=1, sticky=W, padx=(0, 8))
         self.refresh_button: Any = Button(
             toolbar,
             text="Refresh VAICOM vocabulary",
             style="primary.TButton",
             command=self.refresh_vocabulary_from_ui,
         )
-        self.refresh_button.grid(row=0, column=1, sticky=W, padx=(0, 8))
+        self.refresh_button.grid(row=0, column=2, sticky=W, padx=(0, 8))
         Button(
             toolbar,
             text="Commands",
             style="secondary.TButton",
             command=self.open_commands,
-        ).grid(row=0, column=2, sticky=W, padx=(0, 8))
+        ).grid(row=0, column=3, sticky=W, padx=(0, 8))
         Button(
             toolbar,
             text="Clear log",
             style="secondary.TButton",
             command=self.clear_log,
-        ).grid(row=0, column=3, sticky=W, padx=(0, 8))
+        ).grid(row=0, column=4, sticky=W, padx=(0, 8))
         Button(
             toolbar,
             text="Settings",
             style="secondary.TButton",
             command=self.open_settings,
-        ).grid(row=0, column=4, sticky=W, padx=(0, 8))
+        ).grid(row=0, column=5, sticky=W, padx=(0, 8))
         Button(
             toolbar,
             text="Open data folder",
             style="secondary.TButton",
             command=self.open_data_folder,
-        ).grid(row=0, column=5, sticky=W)
+        ).grid(row=0, column=6, sticky=W)
         api_state = "on" if self.config.get_bool_setting("api_enabled", False) else "off"
         telemetry_state = "on" if self.config.get_bool_setting("telemetry_enabled", True) else "off"
         Label(
@@ -214,7 +223,7 @@ class VaivoxApp:
             ),
             style="ToolbarMeta.TLabel",
             anchor="e",
-        ).grid(row=0, column=6, sticky="e", padx=(16, 0))
+        ).grid(row=0, column=7, sticky="e", padx=(16, 0))
 
         text_area = ScrolledText(
             shell,
@@ -256,6 +265,7 @@ class VaivoxApp:
         self.refresh_vocabulary = wired.refresh_vocabulary
         self.refresh_mission_vocabulary = wired.refresh_mission_vocabulary
         self.translate_commands = wired.translate_commands
+        self.launch_dcs = wired.launch_dcs
         self.get_core_phrases = wired.get_core_phrases
         self.get_core_command_entries = wired.get_core_command_entries
         self.get_mission_phrases = wired.get_mission_phrases
@@ -601,6 +611,7 @@ class VaivoxApp:
             verbose_f10,
             read_model_settings(self.config),
             read_language_settings(self.config),
+            self.config.get_bool_setting("launch_srs", False),
             self.save_settings,
         )
 
@@ -610,6 +621,7 @@ class VaivoxApp:
         verbose_f10_logging: bool,
         model_settings: ModelSettings,
         language_settings: LanguageSettings,
+        launch_srs: bool,
     ) -> bool:
         """Persist and apply the settings modal.
 
@@ -637,6 +649,7 @@ class VaivoxApp:
                     "llm_api_key_env": model_settings.api_key_env,
                     "llm_translation_enabled": "true" if language_settings.enabled else "false",
                     "llm_languages": ",".join(language_settings.codes),
+                    "launch_srs": "true" if launch_srs else "false",
                 }
             )
             applied = self.phrase_snapper.rebuild_current()
@@ -686,6 +699,45 @@ class VaivoxApp:
         """Restore the refresh button state after a manual refresh."""
         self.refresh_button.configure(state="normal")
         self._set_status(status)
+
+    def launch_dcs_from_ui(self) -> None:
+        """Open VoiceAttack, SRS, and DCS on a background thread (ADR-0017)."""
+        self.launch_button.configure(state="disabled")
+        threading.Thread(daemon=True, target=self._launch_dcs).start()
+
+    def _launch_dcs(self) -> None:
+        try:
+            self.launch_dcs.execute(self._ask_to_start_anyway)
+        except Exception as error:
+            _LOGGER.exception("Launching DCS failed.")
+            self.writer.report(f"Launching DCS failed: {error}", StatusLevel.ERROR)
+        if not self.exit_event.is_set():
+            self.window.after(0, lambda: self.launch_button.configure(state="normal"))
+
+    def _ask_to_start_anyway(self, problems: Sequence[str]) -> bool:
+        """Ask on the Tk thread, and wait for the answer on the calling one."""
+        answers: SimpleQueue[bool] = SimpleQueue()
+
+        def ask() -> None:
+            from tkinter import messagebox
+
+            answer = False
+            try:
+                answer = messagebox.askyesno(
+                    f"{VAIVOX.name} — not everything is ready",
+                    "\n\n".join((*problems, "Start DCS anyway?")),
+                    parent=self.window,
+                )
+            finally:
+                answers.put(answer)
+
+        self.window.after(0, ask)
+        while not self.exit_event.is_set():
+            try:
+                return answers.get(timeout=0.5)
+            except Empty:
+                continue
+        return False
 
     def clear_log(self) -> None:
         """Clear the status log."""

@@ -14,7 +14,9 @@ label-only dispatch map so speech resolution fails closed rather than choosing a
 
 The heartbeat doubles as a liveness signal: when no valid hook datagram arrives for longer
 than :data:`MENU_STALE_AFTER_SECONDS` the listener invalidates the settled map (same effect
-as a session change), warns that the DCS menu link is lost, and waits for the next snapshot.
+as a session change) and waits for the next snapshot. That silence is reported through
+``on_silence``, not as an error: the hook is also silent in the main menu, while DCS loads a
+mission, and once DCS is closed. An F10 command said meanwhile is refused with its reason.
 Because invalidation resets the session/revision floor, a resumed heartbeat at the same
 session and revision re-establishes the map without a DCS restart.
 
@@ -79,8 +81,11 @@ MENU_STALE_AFTER_SECONDS = 2.5 * HEARTBEAT_INTERVAL_SECONDS
 #: Receive timeout giving the blocking loop a periodic tick to evaluate staleness.
 _RECV_TICK_SECONDS = 1.0
 
-#: Status message prefix reported when heartbeat silence invalidates the map.
-_LINK_LOST_MESSAGE = "DCS menu link lost"
+#: Reported when heartbeat silence invalidates the map. Normal outside a mission.
+_MENU_SILENT_MESSAGE = (
+    "DCS is not sending its F10 menu (main menu, mission loading, or DCS closed); "
+    "VAIVOX reconnects by itself"
+)
 
 #: Status message prefix reported when the hook signals an undeliverable oversized menu.
 _MENU_OVERFLOW_MESSAGE = "DCS mission menu too large"
@@ -99,7 +104,7 @@ _SCANNER_UNAVAILABLE_MESSAGE = (
 
 #: Error prefixes cleared automatically once a live snapshot commits again.
 _TRANSIENT_ERROR_PREFIXES = (
-    _LINK_LOST_MESSAGE,
+    _MENU_SILENT_MESSAGE,
     _MENU_OVERFLOW_MESSAGE,
     _SCANNER_UNAVAILABLE_MESSAGE,
 )
@@ -165,6 +170,7 @@ class MissionMenuListener:
         persist_path: Path | None = None,
         on_update: Callable[[int], None] | None = None,
         on_error: Callable[[str], None] | None = None,
+        on_silence: Callable[[str], None] | None = None,
         debounce_seconds: float = 0.4,
         stale_after_seconds: float = MENU_STALE_AFTER_SECONDS,
     ) -> None:
@@ -176,11 +182,13 @@ class MissionMenuListener:
             persist_path: Optional diagnostic mirror of the last live snapshot. It is never
                 restored because ``ActionIndex`` values cannot cross DCS sessions safely.
             on_update: Optional callback invoked with the settled, unambiguous command count.
-            on_error: Optional callback invoked when the listener cannot bind, when
-                heartbeat silence invalidates the settled map, when the hook reports an
-                oversized (undeliverable) menu snapshot, or when the receive loop dies
+            on_error: Optional callback invoked when the listener cannot bind, when the
+                hook reports an oversized (undeliverable) menu snapshot, or when the receive
+                loop dies
                 on an unexpected error — a socket failure or an exception escaping
                 datagram handling (terminal, fail-closed).
+            on_silence: Optional callback invoked when heartbeat silence invalidates the
+                settled map, which is normal outside a mission.
             debounce_seconds: Quiet window before a cumulative snapshot becomes authoritative.
             stale_after_seconds: Heartbeat silence beyond which the settled map is invalidated.
         """
@@ -189,6 +197,7 @@ class MissionMenuListener:
         self._persist_path = persist_path
         self._on_update = on_update
         self._on_error = on_error
+        self._on_silence = on_silence
         self._debounce_seconds = debounce_seconds
         self._stale_after_seconds = stale_after_seconds
         self._menu: dict[str, int] = {}
@@ -587,10 +596,6 @@ class MissionMenuListener:
             last = self._last_datagram_monotonic
             if last is None or tick - last <= self._stale_after_seconds:
                 return
-            message = (
-                f"{_LINK_LOST_MESSAGE}: no hook datagram for over "
-                f"{self._stale_after_seconds:.0f}s; F10 index cleared until DCS resumes"
-            )
             self._menu = {}
             self._entries = ()
             self._ambiguous_labels = ()
@@ -599,11 +604,11 @@ class MissionMenuListener:
             self._current_aircraft = None
             self._pending = None
             self._overflow_warned = None
-            self._error = message
+            self._error = _MENU_SILENT_MESSAGE
         if self._commit_timer is not None:
             self._commit_timer.cancel()
-        _LOGGER.warning("%s", message)
-        self._emit_error(message)
+        _LOGGER.info("%s (no datagram for %.0fs)", _MENU_SILENT_MESSAGE, self._stale_after_seconds)
+        self._emit(self._on_silence, _MENU_SILENT_MESSAGE)
         self._emit_notify(0)
 
     def _emit_notify(self, count: int) -> None:
@@ -616,13 +621,16 @@ class MissionMenuListener:
             _LOGGER.debug("F10 menu on_update callback failed: %s", error)
 
     def _emit_error(self, message: str) -> None:
-        """Invoke the bind-error callback without letting UI code kill the listener."""
-        if self._on_error is None:
+        self._emit(self._on_error, message)
+
+    def _emit(self, callback: Callable[[str], None] | None, message: str) -> None:
+        """Invoke a message callback without letting UI code kill the listener."""
+        if callback is None:
             return
         try:
-            self._on_error(message)
+            callback(message)
         except Exception as error:
-            _LOGGER.debug("F10 menu on_error callback failed: %s", error)
+            _LOGGER.debug("F10 menu message callback failed: %s", error)
 
     def _persist(self, snapshot: _MenuSnapshot, received_at: float) -> None:
         """Mirror live state for diagnostics; the file is deliberately never restored."""
