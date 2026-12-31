@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.11.0 (not released yet)
+## 0.11.0 (2026-12-31)
 
 First public release of VAIVOX. It replaces
 [WhisperAttackAPI](https://github.com/Aigle-2/WhisperAttackAPI) `v1.2.2-api.2`: the version numbers start
@@ -44,7 +44,8 @@ again, so 0.11.0 is newer than 1.2.2.
 
 ### Known limits
 
-- Aircraft detection and the F10 fix pass the automated tests, but have not been confirmed in a live
-  mission.
+- The F10 fix passes the automated tests, but has not been confirmed in a live mission. Aircraft
+  detection has only been confirmed in the F-4E.
+- **Launch DCS** has been confirmed with the Steam version of DCS, not with the standalone version.
 - Calls to the mission's F10 menu must stay in English.
 - The programs are not signed, so Windows may warn you at the first start.
