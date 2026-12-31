@@ -4,8 +4,10 @@ A JSON API over the application use cases, built on the standard library so it a
 dependency. It is **off by default**, binds 127.0.0.1 only, and supports an optional bearer
 token. The read surface never mutates state; a small set of **mutating actions** (reload /
 generate vocabulary, simulate an utterance) is **additionally gated** behind
-``api_actions_enabled`` (off by default) and returns 403 until enabled (ADR-0010). The MCP
-adapter is a deferred fast-follow (see ``.claude/skills/vaivox-debug/SKILL.md``).
+``api_actions_enabled`` (off by default) and returns 403 until enabled (ADR-0010).
+
+Requests sent by a web page are refused: a site open in the browser can reach 127.0.0.1, and
+must not be able to fire commands (ADR-0016).
 
 Endpoints:
     GET  /healthz             -> ``{"status": "ok"}``
@@ -13,6 +15,7 @@ Endpoints:
     GET  /metrics             -> the :class:`~vaivox.application.queries.LiveMetrics`
     GET  /reconciliations     -> recent events (``?limit=N``, default 20)
     GET  /near-misses         -> the near-miss review report (``?window=N``, default 1000)
+    GET  /commands            -> what the pilot can say (``?search=...&limit=N``, default 50)
     GET  /vocabulary          -> the :class:`~vaivox.application.queries.VocabularyReport`
     POST /reconcile/dry-run   -> ``{"text": "..."}`` -> staged reconciliation result
     POST /reconcile/simulate  -> ``{"text": "..."}`` -> reconcile + **dispatch** (gated)
@@ -35,11 +38,13 @@ from typing import cast
 from urllib.parse import parse_qs, urlsplit
 
 from vaivox.application.queries import (
+    DEFAULT_COMMANDS_LIMIT,
     ComputeMetrics,
     ComputeNearMissReport,
     DescribeStatus,
     DescribeVocabulary,
     DryRunReconcile,
+    ListCommands,
     ListRecentReconciliations,
 )
 from vaivox.application.record_command import SimulateUtterance
@@ -56,6 +61,7 @@ DEFAULT_RECONCILIATIONS_LIMIT = 20
 MAX_RECONCILIATIONS_LIMIT = 500
 DEFAULT_NEAR_MISS_WINDOW = 1000
 MAX_NEAR_MISS_WINDOW = 5000
+MAX_COMMANDS_LIMIT = 500
 _LOCALHOST_NAMES = {"localhost"}
 
 #: POST paths for the gated mutating actions (ADR-0010), 403 unless actions are enabled.
@@ -72,7 +78,7 @@ _ACTION_PATHS = frozenset(
 _MAX_DRAIN_BYTES = 1 << 20
 
 
-def _is_loopback_host(host: str) -> bool:
+def is_loopback_host(host: str) -> bool:
     """Return whether ``host`` names a local loopback bind address."""
     normalized = host.strip().lower()
     if normalized in _LOCALHOST_NAMES:
@@ -100,6 +106,7 @@ class _IntrospectionHTTPServer(ThreadingHTTPServer):
         reload_vocabulary: ReloadVocabulary,
         simulate: SimulateUtterance,
         forget_word_mapping: ForgetWordMapping,
+        list_commands: ListCommands,
         token: str | None,
         actions_enabled: bool,
         max_post_bytes: int,
@@ -115,6 +122,7 @@ class _IntrospectionHTTPServer(ThreadingHTTPServer):
         self.reload_vocabulary = reload_vocabulary
         self.simulate = simulate
         self.forget_word_mapping = forget_word_mapping
+        self.list_commands = list_commands
         self.token = token
         self.actions_enabled = actions_enabled
         self.max_post_bytes = max_post_bytes
@@ -137,6 +145,15 @@ class _IntrospectionRequestHandler(BaseHTTPRequestHandler):
         if not token:
             return True
         return self.headers.get("Authorization") == f"Bearer {token}"
+
+    def _sent_by_web_page(self) -> bool:
+        """Whether a browser sent this request on behalf of a site.
+
+        Browsers add ``Origin`` to every POST a page makes. A page that gets its own domain
+        to resolve to 127.0.0.1 is caught by the domain left in ``Host``.
+        """
+        host = urlsplit(f"//{self.headers.get('Host', DEFAULT_API_HOST)}").hostname or ""
+        return "Origin" in self.headers or not is_loopback_host(host)
 
     def _drain_request_body(self) -> None:
         """Discard an unread request body before replying.
@@ -184,6 +201,9 @@ class _IntrospectionRequestHandler(BaseHTTPRequestHandler):
             self._send_internal_error()
 
     def _route_get(self) -> None:
+        if self._sent_by_web_page():
+            self._send_json(HTTPStatus.FORBIDDEN, {"error": "requests from web pages are refused"})
+            return
         if not self._authorized():
             self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "unauthorized"})
             return
@@ -207,6 +227,9 @@ class _IntrospectionRequestHandler(BaseHTTPRequestHandler):
         if path == "/near-misses":
             self._handle_near_misses(parts.query)
             return
+        if path == "/commands":
+            self._handle_commands(parts.query)
+            return
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
 
     def _handle_reconciliations(self, query: str) -> None:
@@ -216,6 +239,15 @@ class _IntrospectionRequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid 'limit' parameter"})
             return
         self._send_json(HTTPStatus.OK, asdict(self._api.recent_reconciliations.execute(limit)))
+
+    def _handle_commands(self, query: str) -> None:
+        """Serve the commands matching ``?search=``, capped by ``?limit=N``."""
+        limit = self._parse_limit(query, DEFAULT_COMMANDS_LIMIT, MAX_COMMANDS_LIMIT)
+        if limit is None:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid 'limit' parameter"})
+            return
+        search = " ".join(parse_qs(query).get("search", []))
+        self._send_json(HTTPStatus.OK, asdict(self._api.list_commands.execute(search, limit)))
 
     def _handle_near_misses(self, query: str) -> None:
         """Serve the near-miss review report with an optional ``?window=N`` scan size."""
@@ -233,23 +265,27 @@ class _IntrospectionRequestHandler(BaseHTTPRequestHandler):
         self._send_json(HTTPStatus.OK, asdict(self._api.near_miss_report.execute(window)))
 
     @staticmethod
-    def _parse_limit(query: str) -> int | None:
+    def _parse_limit(
+        query: str,
+        default: int = DEFAULT_RECONCILIATIONS_LIMIT,
+        maximum: int = MAX_RECONCILIATIONS_LIMIT,
+    ) -> int | None:
         """Parse and clamp the ``limit`` query parameter.
 
         Returns:
-            The clamped limit in ``[1, MAX_RECONCILIATIONS_LIMIT]``, the default when
-            absent, or ``None`` when the supplied value is not a positive integer.
+            The clamped limit in ``[1, maximum]``, the default when absent, or ``None``
+            when the supplied value is not a positive integer.
         """
         values = parse_qs(query).get("limit")
         if not values:
-            return DEFAULT_RECONCILIATIONS_LIMIT
+            return default
         try:
             limit = int(values[0])
         except ValueError:
             return None
         if limit < 1:
             return None
-        return min(limit, MAX_RECONCILIATIONS_LIMIT)
+        return min(limit, maximum)
 
     def do_POST(self) -> None:
         try:
@@ -262,6 +298,10 @@ class _IntrospectionRequestHandler(BaseHTTPRequestHandler):
             self._send_internal_error()
 
     def _route_post(self) -> None:
+        if self._sent_by_web_page():
+            self._drain_request_body()
+            self._send_json(HTTPStatus.FORBIDDEN, {"error": "requests from web pages are refused"})
+            return
         if not self._authorized():
             self._drain_request_body()
             self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "unauthorized"})
@@ -361,6 +401,7 @@ class IntrospectionServer:
         reload_vocabulary: ReloadVocabulary,
         simulate: SimulateUtterance,
         forget_word_mapping: ForgetWordMapping,
+        list_commands: ListCommands,
         host: str = DEFAULT_API_HOST,
         port: int = DEFAULT_API_PORT,
         token: str | None = None,
@@ -380,6 +421,7 @@ class IntrospectionServer:
             reload_vocabulary: The reload-vocabulary-from-disk action use case (gated).
             simulate: The simulate-utterance action use case (gated; dispatches for real).
             forget_word_mapping: The un-learn action use case (gated; LEARNED entries only).
+            list_commands: The query listing what the pilot can say.
             host: Bind address (localhost by default).
             port: Bind port (0 selects an ephemeral port).
             token: Optional bearer token required on every request.
@@ -397,6 +439,7 @@ class IntrospectionServer:
         self._reload_vocabulary = reload_vocabulary
         self._simulate = simulate
         self._forget_word_mapping = forget_word_mapping
+        self._list_commands = list_commands
         self._host = host
         self._port = port
         self._token = token or None
@@ -411,7 +454,7 @@ class IntrospectionServer:
         Returns:
             The bound ``(host, port)``.
         """
-        if not _is_loopback_host(self._host):
+        if not is_loopback_host(self._host):
             raise ValueError(
                 "Introspection API refuses non-local bind host "
                 f"{self._host!r}; use 127.0.0.1/localhost."
@@ -429,6 +472,7 @@ class IntrospectionServer:
             self._reload_vocabulary,
             self._simulate,
             self._forget_word_mapping,
+            self._list_commands,
             self._token,
             self._actions_enabled,
             self._max_post_bytes,

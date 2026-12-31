@@ -66,6 +66,7 @@ def test_release_build_script_packages_voiceattack_assets() -> None:
     assert "VoiceAttack\\Apps\\VAIVOX\\VaivoxVAPlugin.deps.json" in build_script
     assert "Install VAIVOX VoiceAttack Plugin.exe" in build_script
     assert "plugin\\VaivoxPluginInstaller\\VaivoxPluginInstaller.csproj" in build_script
+    assert '"docs\\AI_AGENTS.md"' in build_script
     assert "function Get-ProjectVersion" in build_script
     assert '[string]$Version = ""' in build_script
     assert '"--copy-metadata", "vaivox"' in build_script

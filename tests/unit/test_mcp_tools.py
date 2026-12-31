@@ -10,14 +10,18 @@ from __future__ import annotations
 
 from datetime import datetime
 
+import pytest
+
 from vaivox.application.queries import (
     ComputeMetrics,
     ComputeNearMissReport,
     DescribeStatus,
     DescribeVocabulary,
     DryRunReconcile,
+    ListCommands,
     ListRecentReconciliations,
 )
+from vaivox.domain.commands.interpretation import StaticCommand
 from vaivox.domain.telemetry.model import MatchOutcome, ReconciliationOutcome
 from vaivox.domain.vocabulary.model import (
     GovernedEntry,
@@ -26,7 +30,9 @@ from vaivox.domain.vocabulary.model import (
     VocabularyKind,
     VocabularyOrigin,
 )
+from vaivox.infrastructure.api.live_client import LiveAppError
 from vaivox.infrastructure.api.mcp_server import IntrospectionTools
+from vaivox.infrastructure.diagnostics.installation import Check, CheckStatus, InstallationReport
 
 FUZZY_WORDS = ["Kobuleti", "Senaki"]
 
@@ -100,7 +106,28 @@ def _outcome(raw, matched=None, resolved=None):
     )
 
 
-def _tools(telemetry=None, vocabulary=None):
+class ClosedApp:
+    def get(self, path, parameters=None):
+        raise LiveAppError("VAIVOX is not running")
+
+    def post(self, path, payload):
+        raise LiveAppError("VAIVOX is not running")
+
+
+class RunningApp:
+    def __init__(self):
+        self.requests = []
+
+    def get(self, path, parameters=None):
+        self.requests.append((path, parameters))
+        return {"from": path}
+
+    def post(self, path, payload):
+        self.requests.append((path, payload))
+        return {"from": path}
+
+
+def _tools(telemetry=None, vocabulary=None, live_app=None):
     config = FakeConfig()
     telemetry = telemetry or FakeTelemetryReader()
     vocabulary = vocabulary or FakeVocabularyRepository()
@@ -110,7 +137,10 @@ def _tools(telemetry=None, vocabulary=None):
         ListRecentReconciliations(telemetry),
         ComputeMetrics(telemetry),
         DescribeVocabulary(vocabulary),
-        near_miss_report=ComputeNearMissReport(telemetry),
+        ComputeNearMissReport(telemetry),
+        ListCommands(lambda: [StaticCommand("Request Startup"), StaticCommand("Request Taxi")]),
+        lambda: InstallationReport("1.0", True, "C:/data", (Check("dcs", CheckStatus.OK, ""),)),
+        live_app or ClosedApp(),
     )
 
 
@@ -196,3 +226,46 @@ def test_vocabulary_tool_groups_by_kind():
     assert payload["total"] == 1
     assert payload["by_kind"]["fuzzy_word"][0]["term"] == "Senaki"
     assert payload["by_kind"]["word_mapping"] == []
+
+
+def test_tools_fall_back_to_the_saved_files_when_the_app_is_closed():
+    tools = _tools()
+
+    for payload in (tools.status(), tools.dry_run("request taxi"), tools.list_commands("taxi")):
+        assert payload["answered_by"] == "saved_files"
+        assert payload["running_app_problem"] == "VAIVOX is not running"
+    assert tools.list_commands("taxi")["commands"][0]["phrase"] == "Request Taxi"
+
+
+def test_tools_ask_the_running_app_first():
+    live_app = RunningApp()
+    tools = _tools(live_app=live_app)
+
+    assert tools.status()["answered_by"] == "running_app"
+    tools.dry_run("request taxi")
+    tools.list_commands("taxi", limit=9999)
+    tools.refresh_vocabulary()
+
+    assert live_app.requests == [
+        ("/status", None),
+        ("/reconcile/dry-run", {"text": "request taxi"}),
+        ("/commands", {"search": "taxi", "limit": 500}),
+        ("/vocabulary/generate", {}),
+    ]
+
+
+def test_send_command_acts_only_through_the_running_app():
+    live_app = RunningApp()
+
+    _tools(live_app=live_app).send_command("request taxi")
+
+    assert live_app.requests == [("/reconcile/simulate", {"text": "request taxi"})]
+    with pytest.raises(LiveAppError, match="not running"):
+        _tools().send_command("request taxi")
+
+
+def test_check_installation_tool_is_json_ready():
+    payload = _tools().check_installation()
+
+    assert payload["nothing_missing"] is True
+    assert payload["checks"][0]["status"] == "ok"

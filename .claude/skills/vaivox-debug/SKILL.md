@@ -44,7 +44,8 @@ Restart VAIVOX. On startup the composition root wires the API only when
 confirms the bound host/port.
 
 When `api_token` is set, send `Authorization: Bearer your-token-here` on every request;
-without it the server returns `401`.
+without it the server returns `401`. Requests sent by a web page (an `Origin` header, or a `Host`
+that is not this computer) always get `403`.
 
 ## 2. Endpoints
 
@@ -58,6 +59,7 @@ actions (§4).
 | `GET` | `/metrics` | live match / wrong-match / not-found / unknown / abstain counts + rates |
 | `GET` | `/reconciliations?limit=N` | the last `N` recorded events, oldest first (default 20, max 500) |
 | `GET` | `/near-misses?window=N` | aggregated near-miss review queue over the last `N` events (default 1000, max 5000) |
+| `GET` | `/commands?search=words&limit=N` | what the pilot can say now, the mission's F10 menu included (default 50, max 500) |
 | `GET` | `/vocabulary` | loaded vocabulary entries + usage stats, grouped by kind |
 | `POST` | `/reconcile/dry-run` | run `{"text": "..."}` through the full pipeline (read-only) |
 | `POST` | `/reconcile/simulate` | **gated** — reconcile + actually dispatch `{"text": "..."}` (§4) |
@@ -204,35 +206,15 @@ you intend the side effect.
 
 ## 5. Native MCP tools (`vaivox-mcp`)
 
-For **native** tool access (no curl), VAIVOX ships an MCP server over the **same read query
-use cases** (status, dry-run, recent, metrics, vocabulary). It is a standalone **stdio**
-process that reads the persisted state under `%LOCALAPPDATA%\VAIVOX`, so it works whether or
-not the desktop app is running.
+In this repository, [`.mcp.json`](../../../.mcp.json) declares the server for Claude Code. For another
+folder or another agent, and for the list of tools, see
+[docs/AI_AGENTS.md](../../../docs/AI_AGENTS.md#connect-to-vaivox).
 
-Install the optional extra (it is not in the default sync) and register the server:
+The tools give the same answers as the endpoints of §2. The server is a separate process:
 
-```bash
-uv sync --extra mcp        # installs the `mcp` SDK + the `vaivox-mcp` console script
-```
-
-```json
-// .mcp.json (or your client's MCP config)
-{
-  "mcpServers": {
-    "vaivox": { "command": "uv", "args": ["run", "--extra", "mcp", "vaivox-mcp"] }
-  }
-}
-```
-
-Tools exposed: `status`, `dry_run` (args: `text`), `recent_reconciliations` (args: `limit`),
-`metrics`, `vocabulary` — the same shapes as the HTTP endpoints in §2.
-
-> **Read-only by design.** The MCP server is a separate *reader* process, so it exposes only
-> the query tools (the `recording` flag always reports `false`). The **mutating actions**
-> (generate / reload / simulate, §4) act on the *live* in-app state and stay on the embedded
-> HTTP API.
-
-## Deferred / next steps
-
-- **Mutating actions over MCP.** Could follow once an embedded (in-app) MCP transport
-  exists; today they live on the HTTP API where the live snapper / VoiceAttack socket are.
+- `recent_reconciliations`, `metrics`, `near_misses` and `vocabulary` read the saved files, so they
+  work even when VAIVOX is closed.
+- `status`, `dry_run` and `list_commands` ask the running app, then fall back to the saved files.
+  `answered_by` says which. Without the running app, `dry_run` gives no `resolution`.
+- `send_command` is `POST /reconcile/simulate` and `refresh_vocabulary` is `POST /vocabulary/generate`:
+  they need the switches of §1 and §4.

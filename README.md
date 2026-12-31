@@ -24,6 +24,8 @@ corrects the result toward the commands you really have, and shows whether Voice
 - **[Other languages](#other-languages)**, off by default: French, German, Spanish, Italian,
   Portuguese, Dutch, or Polish, alone or mixed with English.
 - **DCS kneeboard notes** by voice.
+- **[Works with AI agents](#use-with-an-ai-agent)** such as Claude Code or Codex, to install VAIVOX,
+  find why a command failed, or send one.
 
 VAIVOX is young: see the known limits in the [changelog](CHANGELOG.md).
 
@@ -42,6 +44,8 @@ VAIVOX is young: see the known limits in the [changelog](CHANGELOG.md).
 ---
 
 ## Installation
+
+An AI agent can guide you: see [Use with an AI agent](#use-with-an-ai-agent).
 
 You do not need Python, Git, or any developer tool.
 
@@ -86,6 +90,7 @@ VAIVOX v<version>\
   add_icon.png
   Set STT API Key.cmd
   README_FIRST.txt
+  AGENTS.md
   LICENSE
   THIRD_PARTY_NOTICES.md
   VoiceAttack\
@@ -533,6 +538,23 @@ assign the kneeboard controls as below:
 ![DCS control assignments for the kneeboard](./screenshots/dcs-kneeboard-assignments.png)
 
 ![A dictated note on the DCS kneeboard](./screenshots/dcs-kneeboard-note.png)
+
+---
+
+## Use with an AI agent
+
+Give your agent (Claude Code, Codex, or another) this sentence:
+
+```text
+Read https://github.com/Aigle-2/VAIVOX/blob/main/docs/AI_AGENTS.md and install VAIVOX with me.
+```
+
+It checks what is missing, does what it can, and tells you the rest. Never give it your API key: it
+will ask you to run `Set STT API Key.cmd` yourself.
+
+[The same guide](docs/AI_AGENTS.md#connect-to-vaivox) connects the agent to VAIVOX, to explain why a
+command failed. It can also send commands to DCS, but only if you turn on `api_enabled` and
+`api_actions_enabled`.
 
 ---
 

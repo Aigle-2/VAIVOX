@@ -24,6 +24,9 @@ menu and your aircraft. Set vaicom_f10_live_menu=false in settings.cfg to preven
 
 Full documentation: https://github.com/Aigle-2/VAIVOX
 
+An AI agent such as Claude Code or Codex can help you install VAIVOX: open this folder with it
+and ask. AGENTS.md is written for it.
+
 VoiceAttack / VAICOM connects to the VAIVOX server on 127.0.0.1:65432.
 
 VAICOM vocabulary enrichment

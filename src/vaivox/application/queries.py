@@ -8,6 +8,7 @@ runtime state and reproduce a reconciliation without a mic or VoiceAttack. They 
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 from vaivox import __version__
@@ -19,6 +20,8 @@ from vaivox.application.ports import (
     TelemetryReader,
     VocabularyRepository,
 )
+from vaivox.domain.commands.dynamic_patterns import is_in_aircraft_scope
+from vaivox.domain.commands.interpretation import StaticCommand
 from vaivox.domain.commands.model import VaicomF10Action
 from vaivox.domain.reconciliation.pipeline import reconcile
 from vaivox.domain.telemetry.model import (
@@ -33,6 +36,7 @@ from vaivox.domain.vocabulary.model import VocabularyKind
 _FUZZY_THRESHOLD = 85
 
 DEFAULT_RECENT_LIMIT = 20
+DEFAULT_COMMANDS_LIMIT = 50
 
 
 @dataclass(frozen=True)
@@ -440,3 +444,86 @@ class DescribeVocabulary:
             ]
             total += len(governed)
         return VocabularyReport(total=total, by_kind=by_kind)
+
+
+@dataclass(frozen=True)
+class CommandView:
+    """One command the pilot can say.
+
+    Attributes:
+        phrase: The wording VoiceAttack knows, or the label of the mission's F10 item. A
+            VoiceAttack wording may hold slots such as ``[1..20]``, to replace with a value.
+        source: ``"voiceattack"`` or ``"mission_f10"``.
+        aircraft: The aircraft the command belongs to; empty when it applies everywhere.
+    """
+
+    phrase: str
+    source: str
+    aircraft: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class CommandsReport:
+    """The commands matching a search (ADR-0016).
+
+    Attributes:
+        aircraft: The aircraft being flown, or ``None`` when it is unknown.
+        total: How many commands match the search.
+        count: How many are returned (``<= total``).
+        commands: The matching commands, those of the mission first.
+    """
+
+    aircraft: str | None
+    total: int
+    count: int
+    commands: tuple[CommandView, ...] = ()
+
+
+class ListCommands:
+    """List what the pilot can say now: VoiceAttack commands and the mission's F10 menu."""
+
+    def __init__(
+        self,
+        get_static_commands: Callable[[], Sequence[StaticCommand]],
+        get_mission_phrases: Callable[[], Sequence[str]] = tuple,
+        get_current_aircraft: Callable[[], str | None] = lambda: None,
+    ) -> None:
+        """Wire the live command sources.
+
+        Args:
+            get_static_commands: Returns the VoiceAttack commands.
+            get_mission_phrases: Returns the labels of the mission's F10 menu.
+            get_current_aircraft: Returns the aircraft being flown, or ``None``.
+        """
+        self._get_static_commands = get_static_commands
+        self._get_mission_phrases = get_mission_phrases
+        self._get_current_aircraft = get_current_aircraft
+
+    def execute(self, search: str = "", limit: int = DEFAULT_COMMANDS_LIMIT) -> CommandsReport:
+        """Return the commands containing every word of ``search``.
+
+        Args:
+            search: Words to look for, in any order; empty lists everything.
+            limit: The maximum number of commands to return.
+
+        Returns:
+            The matching commands. Those of another aircraft are left out when the aircraft
+            being flown is known.
+        """
+        aircraft = self._get_current_aircraft()
+        words = search.casefold().split()
+        available = (
+            *(CommandView(phrase, "mission_f10") for phrase in self._get_mission_phrases()),
+            *(
+                CommandView(command.phrase, "voiceattack", command.aircraft)
+                for command in self._get_static_commands()
+                if is_in_aircraft_scope(command.aircraft, aircraft)
+            ),
+        )
+        matching = [
+            command
+            for command in available
+            if all(word in command.phrase.casefold() for word in words)
+        ]
+        commands = tuple(matching[:limit])
+        return CommandsReport(aircraft, len(matching), len(commands), commands)

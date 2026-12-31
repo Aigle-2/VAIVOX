@@ -16,6 +16,8 @@ again, so 0.11.0 is newer than 1.2.2.
   measured.
 - **Commands of your aircraft.** VAIVOX detects the aircraft you fly and ignores the commands of the
   others. In the F-4E, "Place the wheelchocks" sends the F-4E's own command.
+- **AI agents** such as Claude Code or Codex can install VAIVOX with you, explain why a command failed,
+  and, if you allow it, send commands. See [the guide](docs/AI_AGENTS.md).
 - **ElevenLabs Scribe v3**, with `elevenlabs_model=scribe_v3`. Scribe v2 stays the default.
 
 ### Fixed

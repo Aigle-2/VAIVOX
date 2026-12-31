@@ -1121,6 +1121,54 @@ def discover_vaicom_root() -> Path | None:
     return None
 
 
+def discover_voiceattack_dir() -> Path | None:
+    """Find the VoiceAttack 2 program folder.
+
+    ``VOICEATTACK_DIR`` comes first, then Steam and Program Files, then the registry.
+    """
+    candidates = [
+        *(root / "VoiceAttack 2" for root in (*_steam_common_roots(), *_program_files_roots())),
+        *_registered_voiceattack_dirs(),
+    ]
+    override = os.getenv("VOICEATTACK_DIR")
+    if override:
+        candidates.insert(0, Path(override))
+    for candidate in candidates:
+        if any((candidate / name).is_file() for name in ("VoiceAttack.exe", "VoiceAttack.dll")):
+            return candidate
+    return None
+
+
+def _registered_voiceattack_dirs() -> list[Path]:
+    """Return the folders Windows lists for an installed VoiceAttack 2."""
+    try:
+        import winreg
+    except ImportError:
+        return []
+    folders: list[Path] = []
+    uninstall = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
+            try:
+                with winreg.OpenKey(hive, uninstall, 0, winreg.KEY_READ | view) as programs:
+                    names = [
+                        winreg.EnumKey(programs, index)
+                        for index in range(winreg.QueryInfoKey(programs)[0])
+                    ]
+                    for name in names:
+                        try:
+                            with winreg.OpenKey(programs, name) as program:
+                                title, _kind = winreg.QueryValueEx(program, "DisplayName")
+                                folder, _kind = winreg.QueryValueEx(program, "InstallLocation")
+                        except OSError:
+                            continue
+                        if "voiceattack 2" in str(title).casefold() and folder:
+                            folders.append(Path(str(folder)))
+            except OSError:
+                continue
+    return folders
+
+
 def _split_alternates(command_string: str) -> list[str]:
     """Split a CommandString on top-level ``;`` only — not inside ``[...]`` groups.
 

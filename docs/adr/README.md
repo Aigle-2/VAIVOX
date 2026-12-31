@@ -34,3 +34,4 @@ new reconciliation features are built on top of it.
 | [0013](0013-language-model-fallback.md) | Language-model fallback for unrecognized commands | Accepted |
 | [0014](0014-one-time-command-translation.md) | One-time command translation for other languages | Accepted |
 | [0015](0015-aircraft-specific-commands.md) | Aircraft-specific commands | Accepted |
+| [0016](0016-ai-agents-install-and-control.md) | Let AI agents install and control VAIVOX | Accepted |

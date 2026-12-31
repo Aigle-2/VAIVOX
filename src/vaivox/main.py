@@ -4,14 +4,19 @@ Wired as the ``vaivox`` console script (``pyproject.toml``) and as the PyInstall
 build target. It resolves paths, configures logging, takes the single-instance lock,
 and runs the windowed app built by the composition root. Heavy imports are deferred
 into :func:`main` so importing this module never pulls in the UI stack.
+
+``--check-install [FILE]`` checks the installation and exits without opening the app.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import sys
 import traceback
+from collections.abc import Sequence
+from dataclasses import asdict
 from pathlib import Path
 
 _LOGGER = logging.getLogger(__name__)
@@ -28,7 +33,11 @@ def _resolve_app_path() -> str:
     """Return the directory holding the bundled assets and default configuration."""
     if getattr(sys, "frozen", False):
         return os.path.dirname(sys.executable)
-    return str(Path(__file__).resolve().parents[2])
+    source_root = Path(__file__).resolve().parents[2]
+    if (source_root / "settings.cfg").is_file():
+        return str(source_root)
+    # Installed as a package: the wheel carries the same files (pyproject.toml, force-include).
+    return str(Path(__file__).resolve().parent / "defaults")
 
 
 def _resolve_app_data_dir(data_dir_name: str) -> str:
@@ -51,9 +60,37 @@ def _start_logging(app_data_dir: str, log_file_name: str) -> None:
     logging.getLogger().setLevel(logging.INFO)
 
 
+def _check_install(arguments: Sequence[str]) -> int:
+    """Write the installation report as JSON (ADR-0016).
+
+    Args:
+        arguments: Optionally, the file to write. By default the report is printed; the
+            packaged app has no console, so it writes ``install_report.json`` in the data
+            directory instead.
+
+    Returns:
+        The exit code: 0 when nothing is missing, 1 otherwise.
+    """
+    from vaivox.infrastructure.config.identity import VAIVOX
+    from vaivox.infrastructure.config.settings import VaivoxConfiguration
+    from vaivox.infrastructure.diagnostics.installation import check_installation
+
+    app_data_dir = _resolve_app_data_dir(VAIVOX.data_dir_name)
+    report = check_installation(VaivoxConfiguration(_resolve_app_path(), app_data_dir))
+    text = json.dumps(asdict(report), indent=2)
+    if arguments or sys.stdout is None:
+        file = Path(arguments[0]) if arguments else Path(app_data_dir) / "install_report.json"
+        file.write_text(text, encoding="utf-8")
+    else:
+        print(text)
+    return 0 if report.nothing_missing else 1
+
+
 def main() -> None:
     """Run the application under a single-instance lock."""
     _ensure_src_on_path()
+    if sys.argv[1:2] == ["--check-install"]:
+        sys.exit(_check_install(sys.argv[2:]))
 
     from pid import PidFile, PidFileError
 

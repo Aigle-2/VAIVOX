@@ -18,11 +18,17 @@ both STT servers at the same time while the localhost ports are shared.
 ## Introspection API
 
 The HTTP introspection API is off by default. When enabled, it is restricted to localhost
-binds and can require a bearer token with `api_token`.
+binds and can require a bearer token with `api_token`. Requests sent by a web page are refused, so a
+site open in your browser cannot fire commands.
 
 Mutating actions are separately gated by `api_actions_enabled=false` by default. POST
 bodies are capped by `api_max_post_bytes`; oversized requests return `413 Payload Too
 Large`.
+
+The MCP server for AI agents runs only when your agent starts it. It reads your saved settings,
+without the secrets, and the history of what you said, and gives them to your agent, which sends them
+to its AI provider. It can act only through the introspection API, with the same two settings
+(ADR-0016).
 
 ## Secrets
 

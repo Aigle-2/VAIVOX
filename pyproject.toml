@@ -102,6 +102,15 @@ Homepage = "https://github.com/Aigle-2/VAIVOX"
 [tool.hatch.build.targets.wheel]
 packages = ["src/vaivox"]
 
+# Default files the app reads beside its exe or at the repo root. A wheel has neither, so it
+# carries them: `uvx --from "vaivox[mcp] @ git+<repo>" vaivox-mcp` then works anywhere.
+[tool.hatch.build.targets.wheel.force-include]
+"settings.cfg" = "vaivox/defaults/settings.cfg"
+"fuzzy_word.jsonl" = "vaivox/defaults/fuzzy_word.jsonl"
+"word_mapping.jsonl" = "vaivox/defaults/word_mapping.jsonl"
+"vaivox_icon.png" = "vaivox/defaults/vaivox_icon.png"
+"add_icon.png" = "vaivox/defaults/add_icon.png"
+
 # ---------------------------------------------------------------------------
 # uv — single Python (see .python-version) and a reproducible universal lock.
 # This is a Windows desktop app whose CI runs on Linux, so the lock is solved for

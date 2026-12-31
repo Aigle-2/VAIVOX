@@ -30,6 +30,7 @@ from vaivox.application.queries import (
     DescribeStatus,
     DescribeVocabulary,
     DryRunReconcile,
+    ListCommands,
     ListRecentReconciliations,
 )
 from vaivox.application.record_command import (
@@ -499,6 +500,11 @@ def build(
                 interpret_command,
             ),
             ForgetWordMapping(vocabulary_repository),
+            ListCommands(
+                lambda: _static_commands(get_core_command_entries()),
+                get_mission_display_phrases,
+                get_current_aircraft,
+            ),
             host=config.get_api_host(),
             port=config.get_api_port(),
             token=config.get_setting("api_token", ""),

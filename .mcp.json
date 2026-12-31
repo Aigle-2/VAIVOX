@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "vaivox": {
+      "command": "uv",
+      "args": ["run", "--extra", "mcp", "vaivox-mcp"]
+    }
+  }
+}

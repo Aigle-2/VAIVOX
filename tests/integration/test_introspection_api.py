@@ -8,6 +8,8 @@ status, metrics, reconciliations, vocabulary, dry-run reconcile, auth, and error
 from __future__ import annotations
 
 import json
+import socket
+import threading
 import urllib.error
 import urllib.request
 from datetime import datetime
@@ -21,10 +23,12 @@ from vaivox.application.queries import (
     DescribeStatus,
     DescribeVocabulary,
     DryRunReconcile,
+    ListCommands,
     ListRecentReconciliations,
 )
 from vaivox.application.record_command import RouteOutcome
 from vaivox.application.refresh_vocabulary import ReloadResult
+from vaivox.domain.commands.interpretation import StaticCommand
 from vaivox.domain.telemetry.model import MatchOutcome, ReconciliationOutcome, SnapSummary
 from vaivox.domain.vocabulary.model import (
     GovernedEntry,
@@ -34,6 +38,8 @@ from vaivox.domain.vocabulary.model import (
     VocabularyOrigin,
 )
 from vaivox.infrastructure.api.introspection import IntrospectionServer
+from vaivox.infrastructure.api.live_client import LiveAppClient, LiveAppError
+from vaivox.infrastructure.config.settings import VaivoxConfiguration
 
 FUZZY_WORDS = ["Kobuleti", "Senaki"]
 
@@ -180,6 +186,15 @@ def _make_server(
         reload or FakeReloadVocabulary(),
         simulate or FakeSimulate(),
         forget or FakeForget(),
+        ListCommands(
+            lambda: [
+                StaticCommand("Request Startup"),
+                StaticCommand("Radar Focus Target [1..20]", ("F-4E",)),
+                StaticCommand("Request Rearming", ("AH-64D",)),
+            ],
+            lambda: ["Request Taxi"],
+            lambda: "F-4E-45MC",
+        ),
         host="127.0.0.1",
         port=0,
         token=token,
@@ -599,3 +614,103 @@ def test_simulate_without_text_is_bad_request_when_enabled():
         instance.stop()
 
     assert exc_info.value.code == 400
+
+
+def test_commands_lists_what_the_pilot_can_say(server):
+    host, port = server
+
+    _status, everything = _get(host, port, "/commands")
+    _status, found = _get(host, port, "/commands?search=REQUEST&limit=1")
+
+    # The AH-64D command is left out: the F-4E is being flown.
+    assert everything["aircraft"] == "F-4E-45MC"
+    assert [command["phrase"] for command in everything["commands"]] == [
+        "Request Taxi",
+        "Request Startup",
+        "Radar Focus Target [1..20]",
+    ]
+    assert everything["commands"][0]["source"] == "mission_f10"
+    assert (found["total"], found["count"]) == (2, 1)
+
+
+def test_commands_rejects_bad_limit(server):
+    host, port = server
+    with pytest.raises(urllib.error.HTTPError) as exc_info:
+        _get(host, port, "/commands?limit=none")
+    assert exc_info.value.code == 400
+
+
+@pytest.mark.parametrize(
+    "headers", [{"Origin": "https://example.com"}, {"Host": "rebound.example.com"}]
+)
+def test_web_pages_cannot_fire_commands(headers):
+    # Any site open in the browser can POST to 127.0.0.1 without reading the answer.
+    simulate = FakeSimulate()
+    instance, host, port = _running_server(actions_enabled=True, simulate=simulate)
+    request = urllib.request.Request(
+        f"http://{host}:{port}/reconcile/simulate", data=b'{"text": "eject"}', headers=headers
+    )
+    try:
+        with pytest.raises(urllib.error.HTTPError) as exc_info:
+            urllib.request.urlopen(request, timeout=5)
+    finally:
+        instance.stop()
+
+    assert exc_info.value.code == 403
+    assert simulate.texts == []
+
+
+def _live_app(tmp_path, port, **settings):
+    values = {"api_enabled": "true", "api_port": port, **settings}
+    text = "\n".join(f"{key}={value}" for key, value in values.items())
+    (tmp_path / "settings.cfg").write_text(text, encoding="utf-8")
+    return LiveAppClient(lambda: VaivoxConfiguration(str(tmp_path), str(tmp_path)))
+
+
+def test_live_client_reads_and_acts_with_the_saved_token(tmp_path):
+    simulate = FakeSimulate()
+    instance, _host, port = _running_server(token="s3cret", actions_enabled=True, simulate=simulate)
+    client = _live_app(tmp_path, port, api_token="s3cret")
+    try:
+        found = client.get("/commands", {"search": "focus target", "limit": 5})
+        sent = client.post("/reconcile/simulate", {"text": "request startup"})
+    finally:
+        instance.stop()
+
+    assert found["count"] == 1
+    assert sent["sent_text"] == "Request Startup"
+    assert simulate.texts == ["request startup"]
+
+
+def test_live_client_says_how_to_allow_what_is_refused(tmp_path):
+    instance, _host, port = _running_server(token="s3cret")
+    try:
+        with pytest.raises(LiveAppError, match="api_token changed"):
+            _live_app(tmp_path, port).get("/status")
+        with pytest.raises(LiveAppError, match="api_actions_enabled=true"):
+            _live_app(tmp_path, port, api_token="s3cret").post("/reconcile/simulate", {"text": "x"})
+        with pytest.raises(LiveAppError, match="api_enabled=true"):
+            _live_app(tmp_path, port, api_enabled="false").get("/status")
+        with pytest.raises(LiveAppError, match=r"must be 127\.0\.0\.1"):
+            _live_app(tmp_path, port, api_host="192.0.2.1", api_token="s3cret").get("/status")
+    finally:
+        instance.stop()
+
+    with pytest.raises(LiveAppError, match="not running"):
+        _live_app(tmp_path, port).get("/status")
+
+
+def test_live_client_warns_that_an_unanswered_command_may_have_been_sent(tmp_path):
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+
+        def hang_up():
+            connection, _address = listener.accept()
+            with connection:
+                connection.recv(1024)
+
+        thread = threading.Thread(target=hang_up)
+        thread.start()
+        client = _live_app(tmp_path, listener.getsockname()[1])
+        with pytest.raises(LiveAppError, match="may have been sent"):
+            client.post("/reconcile/simulate", {"text": "request startup"})
+        thread.join(timeout=5)

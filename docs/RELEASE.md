@@ -42,6 +42,7 @@ vaivox_icon.png
 add_icon.png
 Set STT API Key.cmd
 README_FIRST.txt
+AGENTS.md
 LICENSE
 THIRD_PARTY_NOTICES.md
 VoiceAttack\VAIVOX - VA Profile.vap

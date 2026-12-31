@@ -1,0 +1,24 @@
+# VAIVOX
+
+> Windows app that turns push-to-talk speech into DCS World radio commands, on top of VoiceAttack 2 and VAICOM Community. Python 3.12, managed by uv, with a C# VoiceAttack plugin.
+
+To install, repair, or control VAIVOX for a user, read the guide for AI agents. To change the code, read AGENTS.md. Never ask a user for an API key in the chat.
+
+## Use
+
+- [Guide for AI agents](https://github.com/Aigle-2/VAIVOX/blob/main/docs/AI_AGENTS.md): installation steps, automatic check, MCP server, HTTP API, troubleshooting
+- [README](https://github.com/Aigle-2/VAIVOX/blob/main/README.md): features, requirements, settings
+- [VAICOM guide](https://github.com/Aigle-2/VAIVOX/blob/main/VAICOM%20PRO/VAICOM_INTEGRATION.md): push-to-talk buttons and VAICOM keywords
+- [Security model](https://github.com/Aigle-2/VAIVOX/blob/main/docs/SECURITY_MODEL.md): what leaves the computer, local ports, permissions
+
+## Develop
+
+- [AGENTS.md](https://github.com/Aigle-2/VAIVOX/blob/main/AGENTS.md): architecture, rules, quality checks
+- [CONTRIBUTING.md](https://github.com/Aigle-2/VAIVOX/blob/main/CONTRIBUTING.md): how to propose a change
+- [DEVELOPMENT.md](https://github.com/Aigle-2/VAIVOX/blob/main/DEVELOPMENT.md): run from source, build the executable
+- [Architecture decisions](https://github.com/Aigle-2/VAIVOX/blob/main/docs/adr/README.md): why things are the way they are
+
+## Optional
+
+- [HTTP API reference](https://github.com/Aigle-2/VAIVOX/blob/main/.claude/skills/vaivox-debug/SKILL.md): every endpoint, with examples
+- [Changelog](https://github.com/Aigle-2/VAIVOX/blob/main/CHANGELOG.md)

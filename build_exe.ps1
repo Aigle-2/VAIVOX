@@ -171,6 +171,9 @@ foreach ($Asset in $Assets) {
     Copy-Item -LiteralPath (Join-Path $ProjectRoot $Asset) -Destination $PackagePath -Force
 }
 
+# AI agents opened in the release folder read AGENTS.md on their own.
+Copy-Item -LiteralPath (Join-Path $ProjectRoot "docs\AI_AGENTS.md") -Destination (Join-Path $PackagePath "AGENTS.md") -Force
+
 if (Test-Path $ReleasePath) {
     Remove-Item -LiteralPath $ReleasePath -Recurse -Force
 }
@@ -209,6 +212,7 @@ $ExpectedReleaseItems = @(
     "add_icon.png",
     "Set STT API Key.cmd",
     "README_FIRST.txt",
+    "AGENTS.md",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
     "VoiceAttack\VAIVOX - VA Profile.vap",

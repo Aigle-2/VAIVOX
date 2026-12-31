@@ -1,5 +1,8 @@
 # VAIVOX — agent & contributor guide
 
+> **Installing, repairing, or controlling VAIVOX for a user?** Read
+> [`docs/AI_AGENTS.md`](docs/AI_AGENTS.md) instead. This file is for changing the code.
+
 VAIVOX turns push-to-talk speech into DCS radio commands on top of **VoiceAttack 2**
 + **VAICOM Community** (Windows desktop app). It was rewritten from
 WhisperAttack into a hexagonal layout. Decisions live in [`docs/adr/`](docs/adr/).
@@ -290,7 +293,15 @@ but never anything that does I/O (sockets, files, mic, network, UI).
     the PTT flow. The **MCP server adapter** (`infrastructure/api/mcp_server.py` +
     `vaivox-mcp` console script) serves the *same read query use cases* as FastMCP stdio
     tools — `mcp` is an optional extra, imported lazily so the gate stays dep-light. *Scope:*
-    the MCP server is a read-only reader process; mutating actions stay on the HTTP API.
+    the mutating actions belong to the HTTP API; since ADR-0016 the MCP server calls it.
+  - **Agents install and control VAIVOX** (ADR-0016) ✅: `infrastructure/diagnostics/installation.py`
+    checks the installation (`vaivox --check-install`, `check_installation` MCP tool): facts are
+    collected apart from the pure `evaluate`, and each problem says who can fix it, agent or user.
+    The MCP server reaches the running app through its HTTP API (`infrastructure/api/live_client.py`),
+    so `api_enabled` / `api_actions_enabled` stay the only switches; `status`, `dry_run` and
+    `list_commands` fall back to the saved files. The API refuses requests from web pages. The wheel
+    carries the default files (`vaivox/defaults`) so `uvx` can run the server. A new requirement goes
+    into the check **and** `docs/AI_AGENTS.md`, which the release ZIP ships as `AGENTS.md`.
   - **Return channel** (ADR-0006) ✅ both sides: the C# plugin (`plugin/VaivoxVAPlugin/`)
     replies one JSON line `{ text, matched, resolved_command }` on the command socket right
     after `Command.Exists` (before `Command.Execute`); `VoiceAttackCommandSink.send` reads it
@@ -373,7 +384,8 @@ uv sync --extra app         # + ttkbootstrap/sounddevice/keyboard/... (run the r
 uv sync --extra full        # + torch/faster-whisper/transformers (local STT)
 uv sync --extra mcp         # + the `mcp` SDK (the vaivox-mcp agent server, ADR-0010)
 uv run vaivox               # launch the app (needs --extra app or full)
-uv run --extra mcp vaivox-mcp   # serve the read-only MCP introspection tools over stdio
+uv run --extra mcp vaivox-mcp   # serve the MCP tools over stdio
+uv run vaivox --check-install   # check the installation of this computer, as JSON
 ```
 
 Running from source uses a small `sys.path` shim in `vaivox.main` so the in-repo
@@ -393,7 +405,8 @@ state; the mutating actions are **additionally gated** off by default. Enable it
 per-user `settings.cfg` with `api_enabled = true` (optional `api_host` / `api_port` /
 `api_token`, and `api_actions_enabled = true` to opt into the actions).
 
-Read endpoints: `GET /healthz`, `GET /status`, `GET /metrics` (match/wrong-match/not-found/
+Read endpoints: `GET /healthz`, `GET /status`, `GET /commands?search=...&limit=N` (what the
+pilot can say now), `GET /metrics` (match/wrong-match/not-found/
 unknown/abstain counts + rates over recorded telemetry), `GET /reconciliations?limit=N`
 (recent provenance), `GET /near-misses?window=N` (the aggregated near-miss review queue),
 `GET /vocabulary` (entries + usage by kind), and the killer
@@ -403,14 +416,14 @@ mutating actions** (403 unless `api_actions_enabled`): `POST /vocabulary/generat
 disk + hot-apply), `POST /reconcile/simulate {"text": "..."}` (reconcile **and dispatch**
 for real).
 
-For **native** agent tooling, the same read query use cases are also served as MCP stdio
-tools by the `vaivox-mcp` console script (`infrastructure/api/mcp_server.py` +
-`src/vaivox/mcp_main.py`): a standalone read-only reader process over the persisted state.
+For **native** agent tooling, the `vaivox-mcp` console script (`infrastructure/api/mcp_server.py` +
+`src/vaivox/mcp_main.py`) serves the same use cases as MCP stdio tools, declared for Claude Code in
+[`.mcp.json`](.mcp.json). It reads the persisted state, and reaches the running app through the HTTP
+API for `send_command`, `refresh_vocabulary` and live answers (ADR-0016).
 `mcp` is an optional extra (`uv sync --extra mcp`), imported lazily so the default gate sync
 stays dependency-free.
 
-The full debug recipes (curl examples, the dry-run workflow, the gated actions, the MCP
-`.mcp.json` setup) live in the Claude Code skill
+The full debug recipes (curl examples, the dry-run workflow, the gated actions) live in the Claude Code skill
 [`.claude/skills/vaivox-debug/SKILL.md`](.claude/skills/vaivox-debug/SKILL.md).
 
 ## Conventions
