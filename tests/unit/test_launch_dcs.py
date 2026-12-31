@@ -181,10 +181,10 @@ def _programs(tmp_path, settings="", installer=None):
     [
         (STEAM_DCS, (str(Path("C:/Steam/steam.exe")), "-applaunch 223750 --no-launcher")),
         (f"{STEAM_DCS}\ndcs_skip_launcher=false", ("steam://rungameid/223750", "")),
-        (STANDALONE_DCS, (str(Path(r"C:\DCS World") / "bin" / "DCS.exe"), "--no-launcher")),
+        (STANDALONE_DCS, (r"C:\DCS World\bin\DCS.exe", "--no-launcher")),
         (
             f"{STANDALONE_DCS}\ndcs_skip_launcher=false",
-            (str(Path(r"C:\DCS World") / "bin" / "DCS.exe"), ""),
+            (r"C:\DCS World\bin\DCS.exe", ""),
         ),
         (f"{STEAM_DCS}\ndcs_launch_target=C:\\my dcs.lnk", (r"C:\my dcs.lnk",)),
     ],

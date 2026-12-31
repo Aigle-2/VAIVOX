@@ -12,7 +12,7 @@ import subprocess
 import sys
 from collections.abc import Sequence
 from http.client import HTTPException
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from urllib import request
 
 from vaivox.infrastructure.config.settings import VaivoxConfiguration
@@ -122,7 +122,9 @@ class WindowsFlightPrograms:
         if folder is None:
             return "DCS World was not found: set dcs_install_dir in settings.cfg"
         skip_launcher = self._config.get_bool_setting("dcs_skip_launcher", True)
-        program, arguments = dcs_launch_command(Path(folder), _find_steam(), skip_launcher)
+        program, arguments = dcs_launch_command(
+            PureWindowsPath(folder), _find_steam(), skip_launcher
+        )
         return _open(program, "DCS", arguments)
 
     def _dcs_dir(self) -> str | None:
@@ -130,7 +132,7 @@ class WindowsFlightPrograms:
 
 
 def dcs_launch_command(
-    install_dir: Path, steam: Path | None, skip_launcher: bool
+    install_dir: PureWindowsPath, steam: Path | None, skip_launcher: bool
 ) -> tuple[str, str]:
     """Return what opens the DCS installed in ``install_dir``, and its arguments.
 
