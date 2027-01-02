@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
 import pytest
 
@@ -183,3 +184,10 @@ def test_non_local_voiceattack_host_is_warned(tmp_path, caplog) -> None:
 
     assert config.get_voiceattack_host() == "192.0.2.10"
     assert "non-local address" in caplog.text
+
+
+def test_the_shipped_ogma_bridge_is_off() -> None:
+    root = Path(__file__).resolve().parents[2]
+    shipped = VaivoxConfiguration(str(root), str(root / "missing"))
+    assert shipped.get_bool_setting("ogma_bridge", default=True) is False
+    assert shipped.get_ogma_port() == 47810

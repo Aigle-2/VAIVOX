@@ -12,6 +12,9 @@ from dataclasses import dataclass
 
 from vaivox.domain.commands.model import DispatchOutcome
 
+#: The destination of a sentence offered to Ogma and not left to VAIVOX (ADR-0018).
+OGMA = "ogma"
+
 
 @dataclass(frozen=True)
 class MatchOutcome:
@@ -125,8 +128,8 @@ class ReconciliationOutcome:
         cleaned_text: The transcript after deterministic cleanup (no fuzzy step).
         command_text: The cleaned text after fuzzy correction.
         sent_text: The text actually dispatched to the destination sink.
-        destination: Where the command was routed (``"voiceattack"`` or
-            ``"kneeboard"``).
+        destination: Where the command was routed (``"voiceattack"``, ``"kneeboard"``, or
+            ``"ogma"``).
         match: The downstream match outcome, or ``None`` when unknown.
         snap: The phrase-snapper's decision (ADR-0011), or ``None`` when the snapper is
             not wired (preserving the prior record shape).

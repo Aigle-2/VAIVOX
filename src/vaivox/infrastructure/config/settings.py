@@ -15,6 +15,7 @@ from ipaddress import ip_address
 
 from vaivox.infrastructure.config.identity import VAIVOX
 from vaivox.infrastructure.dcs.menu_listener import DEFAULT_MENU_PORT
+from vaivox.infrastructure.ogma.client import DEFAULT_OGMA_PORT
 from vaivox.infrastructure.voiceattack.vaicom_f10_sink import (
     DEFAULT_VAICOM_F10_HOST,
     DEFAULT_VAICOM_F10_PORT,
@@ -419,6 +420,10 @@ class VaivoxConfiguration:
         return self.get_int_setting(
             "vaicom_f10_menu_port", DEFAULT_MENU_PORT, min_value=1, max_value=65535
         )
+
+    def get_ogma_port(self) -> int:
+        """Return the port of Ogma's window, which also serves the bridge (ADR-0018)."""
+        return self.get_int_setting("ogma_port", DEFAULT_OGMA_PORT, min_value=1, max_value=65535)
 
     def get_control_host(self) -> str:
         """Return the localhost bind host for the inbound control socket."""

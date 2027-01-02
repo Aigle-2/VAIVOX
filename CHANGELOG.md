@@ -1,5 +1,19 @@
 # Changelog
 
+## Next version (not released yet)
+
+### New
+
+- **Ogma bridge**, off by default. One radio button for the voice ATC
+  [Ogma](https://github.com/Complexfr/Ogma---DCS-World-ATC) and VoiceAttack: VAIVOX asks Ogma whether a
+  call is for its controllers and sends the rest to VoiceAttack, never both. It needs a version of Ogma
+  that has the bridge.
+
+### Known limits
+
+- The Ogma bridge passes the automated tests against a fake Ogma. It has not been tried with the real
+  one, or in flight.
+
 ## 0.11.0 (2026-12-31)
 
 First public release of VAIVOX. It replaces

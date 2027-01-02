@@ -153,11 +153,12 @@ class CommandSurfaceResolver:
                         f"'{command.phrase}' is a {'/'.join(command.aircraft)} command, "
                         f"and you are flying the {current_aircraft}"
                     ),
+                    word_for_word=True,
                 )
             if command is not None:
                 own = self._in_own_words(command.phrase, command.phrase, 100.0, current_aircraft)
                 if own is not None:
-                    return own
+                    return replace(own, word_for_word=True)
         resolution = scoped._resolve_in_scope(text, query, current_aircraft)
         surface = resolution.surface
         if (
@@ -172,7 +173,7 @@ class CommandSurfaceResolver:
                 current_aircraft,
             )
             if own is not None:
-                return own
+                return replace(own, word_for_word=resolution.word_for_word)
         return resolution
 
     def _scoped_to(self, aircraft: str) -> CommandSurfaceResolver:
@@ -290,11 +291,11 @@ class CommandSurfaceResolver:
 
         exact = self._exact_matches(query)
         if exact:
-            return self._resolve_exact(exact)
+            return replace(self._resolve_exact(exact), word_for_word=True)
 
         callsign = self._anchored_callsign_matches(query)
         if callsign:
-            return self._resolve_exact(callsign)
+            return replace(self._resolve_exact(callsign), word_for_word=True)
         return None
 
     def _resolve_fuzzy(self, query: str) -> CommandResolution:
@@ -815,6 +816,7 @@ def _structural_resolution(match: PatternMatch) -> CommandResolution:
         surface=surface,
         matched_alias=match.surface.label,
         score=100.0,
+        word_for_word=True,
     )
 
 
