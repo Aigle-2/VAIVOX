@@ -18,7 +18,7 @@ src/vaivox/
 ├── application/     use cases (record_command, shutdown, queries) + driven ports
 └── infrastructure/  adapters — the only layer touching the outside world
                      (stt, audio, voiceattack, kneeboard, inbound, api, config, ui,
-                      reload, …)
+                      ogma, reload, …)
     composition.py / main.py   wiring + the single entry point
 ```
 
@@ -38,7 +38,7 @@ but never anything that does I/O (sockets, files, mic, network, UI).
   spelled-codes, fuzzy, pipeline, model) and `domain/vocabulary/keyterms.py`. The legacy
   modules now **delegate** to the domain (single source of truth).
 - **Phase 3** ✅ Ports, use cases, adapters. Driven ports in `application/ports.py`
-  (`SpeechToText`, `AudioRecorder`, `CommandSink`, `KneeboardSink`, `StatusReporter`,
+  (`SpeechToText`, `AudioRecorder`, `CommandSink`, `KneeboardSink`, `AtcBridge`, `StatusReporter`,
   `TelemetrySink`, `Clock`, `ConfigProvider`); use cases (`record_command`, `shutdown`,
   `queries`); adapters under `infrastructure/` (`stt`, `audio`, `voiceattack`,
   `kneeboard`, `inbound`, `config`, `ui`, `api`, `telemetry`, `vocabulary`).
@@ -312,6 +312,15 @@ but never anything that does I/O (sockets, files, mic, network, UI).
     `has_duplicate_vaicom_code` detects the old copy a VAICOM upgrade can leave. Confirmed on a real
     install on 2026-12-31 (VoiceAttack without administrator rights), up to the loaded mission; F10
     items were not seen, as nobody could press "Fly".
+  - **Ogma bridge** (ADR-0018) ✅ VAIVOX side, off by default (`ogma_bridge`, `ogma_port`): one radio
+    button for the voice ATC Ogma and VoiceAttack. `route_command` asks the `AtcBridge` port after
+    `resolve` and before any dispatch; only `AtcDecision.LEFT` lets the sentence go on. The rule is
+    **never two recipients**: `infrastructure/ogma/client.py` separates "never received", "refused",
+    and "may have acted", and `bridge.py` retries the last one once with the same id, then gives up.
+    `bridge.py` also runs the thread for `hello`/`press`/`release`. `CommandResolution.word_for_word`
+    and `SnapResult.exact` say that a sentence is a known command; never infer it from a score of 100.
+    The protocol is a contract with Ogma: do not change it on one side. Every row of the ADR's table is
+    tested in `tests/integration/test_ogma_bridge.py` against a fake Ogma. Not tried with the real one.
   - **Return channel** (ADR-0006) ✅ both sides: the C# plugin (`plugin/VaivoxVAPlugin/`)
     replies one JSON line `{ text, matched, resolved_command }` on the command socket right
     after `Command.Exists` (before `Command.Execute`); `VoiceAttackCommandSink.send` reads it

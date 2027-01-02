@@ -306,6 +306,7 @@ class VaivoxApp:
         # self-heal the hook into the panel (off the UI thread; both are best-effort).
         if self.menu_listener is not None:
             self.menu_listener.start()
+        wired.ogma_bridge.start()
         if self.hook_installer is not None:
             threading.Thread(daemon=True, target=self._install_dcs_hook).start()
 
@@ -612,6 +613,7 @@ class VaivoxApp:
             read_model_settings(self.config),
             read_language_settings(self.config),
             self.config.get_bool_setting("launch_srs", False),
+            self.config.get_bool_setting("ogma_bridge", False),
             self.save_settings,
         )
 
@@ -622,10 +624,12 @@ class VaivoxApp:
         model_settings: ModelSettings,
         language_settings: LanguageSettings,
         launch_srs: bool,
+        ogma_bridge: bool,
     ) -> bool:
         """Persist and apply the settings modal.
 
-        The AI fallback settings are read on every utterance, so they apply at once.
+        The AI fallback settings are read on every utterance, so they apply at once. The
+        Ogma bridge is read every two seconds.
         The verbose flag is read live by the mission F10 poll, so it takes effect on the
         next poll without a restart; the snap score is hot-applied through the snapper.
         A score that ``resolve_snap_thresholds`` would revert (at or below the abstain
@@ -650,6 +654,7 @@ class VaivoxApp:
                     "llm_translation_enabled": "true" if language_settings.enabled else "false",
                     "llm_languages": ",".join(language_settings.codes),
                     "launch_srs": "true" if launch_srs else "false",
+                    "ogma_bridge": "true" if ogma_bridge else "false",
                 }
             )
             applied = self.phrase_snapper.rebuild_current()

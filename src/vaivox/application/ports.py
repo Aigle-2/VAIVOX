@@ -514,6 +514,60 @@ class FlightPrograms(Protocol):
         ...
 
 
+class AtcDecision(Enum):
+    """Who a radio call belongs to, as decided by the voice ATC program (ADR-0018)."""
+
+    #: The ATC has it: it must not go anywhere else.
+    TAKEN = "taken"
+    #: The ATC did not take it, or is not available: VAIVOX handles it.
+    LEFT = "left"
+    #: The ATC may have it, but did not say so: it must not go anywhere else.
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True)
+class AtcReply:
+    """The answer of the voice ATC program to one call.
+
+    Attributes:
+        decision: Who the call belongs to.
+        heard: Whether a controller heard a call that was taken.
+        why: When none did, the reason to show the pilot.
+        by: What made the ATC decide, for telemetry.
+    """
+
+    decision: AtcDecision
+    heard: bool = False
+    why: str = ""
+    by: str = ""
+
+
+@runtime_checkable
+class AtcBridge(Protocol):
+    """Driven port: a voice ATC program sharing the pilot's radio button (ADR-0018)."""
+
+    @property
+    def linked(self) -> bool:
+        """Whether the ATC accepts calls now."""
+
+    def press(self) -> None:
+        """Say that the radio button is down. Never waits."""
+
+    def release(self) -> None:
+        """Say that the press ends without a call; does nothing after :meth:`call`. Never waits."""
+
+    def call(self, text: str, word_for_word: bool) -> AtcReply:
+        """Offer a transcript to the ATC and wait, briefly, for its decision.
+
+        Args:
+            text: The transcript as speech recognition wrote it.
+            word_for_word: Whether VAIVOX has a command with exactly these words.
+
+        Returns:
+            The decision. A failure is a decision too, never an exception.
+        """
+
+
 @runtime_checkable
 class Clock(Protocol):
     """Driven port: read the current time (injected so timing is testable)."""

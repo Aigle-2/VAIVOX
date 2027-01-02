@@ -23,6 +23,8 @@ corrects the result toward the commands you really have, and shows whether Voice
   language model picks the command you meant from your own list, or none.
 - **[Other languages](#other-languages)**, off by default: French, German, Spanish, Italian,
   Portuguese, Dutch, or Polish, alone or mixed with English.
+- **[Ogma bridge](#ogma-bridge)**, off by default: one radio button for the voice ATC Ogma and
+  VoiceAttack.
 - **DCS kneeboard notes** by voice.
 - **[Works with AI agents](#use-with-an-ai-agent)** such as Claude Code or Codex, to install VAIVOX,
   find why a command failed, or send one.
@@ -185,6 +187,7 @@ The default values should cover most cases but can be changed:
 - `dcs_launch_target` - What **Launch DCS** opens instead of DCS, e.g. a shortcut with your own options. Empty by default.
 - `dcs_skip_launcher` - **Launch DCS** goes straight to the DCS main menu, without the version choice in Steam and the DCS launcher. Defaults to `true`; set it to `false` to choose VR there, for example.
 - `check_updates` - **Launch DCS** asks GitHub whether a newer VAICOM or SRS was published, and only tells you. Defaults to `true`.
+- `ogma_bridge` / `ogma_port` - The [Ogma bridge](#ogma-bridge), off by default, and the port of Ogma's window (default `47810`).
 - `api_enabled` / `api_host` / `api_port` / `api_token` / `api_actions_enabled` / `api_max_post_bytes` - Optional localhost introspection API (ADR-0010), off by default. Mutating actions additionally require `api_actions_enabled=true`.
 - `telemetry_enabled` - Local-only reconciliation telemetry (ADR-0006). Defaults to `true`.
 - `vocab_auto_learn` - `false` by default (recommended): near-miss learning proposals are only logged for human review (see `GET /near-misses`). When `true`, proposals are written automatically as LEARNED entries — score-gated, merged by term, capped with LRU eviction, and reversible via the gated `POST /vocabulary/forget` action.
@@ -251,6 +254,25 @@ it, let the translation finish, then switch back.
 VAIVOX shows the aircraft it detects in DCS and ignores the commands of the others. In the F-4E,
 "Place the wheelchocks" sends the F-4E's own `Ground Chocks Place`, and the same goes for ground
 power and air. If no aircraft is shown, every command stays available.
+
+### Ogma bridge
+
+[Ogma](https://github.com/Complexfr/Ogma---DCS-World-ATC) is a voice ATC for DCS that runs on your
+computer. With the bridge on, one radio button is enough: VAIVOX writes down what you say and asks Ogma
+whether the call is for its controllers. Everything else goes to VoiceAttack as before. A call never
+goes to both.
+
+Turn on **Ogma bridge** in **Settings**, and the bridge in Ogma, which needs a version that has it.
+
+- If the window says that no controller heard you, it also says why, such as a wrong frequency. Nothing
+  was sent to VoiceAttack.
+- If it says that Ogma did not answer, nothing was sent either: say it again. If that goes on, restart
+  Ogma or turn the bridge off.
+- Ogma alone recognizes your voice on your computer. Through VAIVOX, your calls to its controllers go to
+  your speech-to-text provider, unless you use the local `faster_whisper`. See
+  [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md#ogma-bridge).
+
+The bridge is new: it has only been tested against a simulated Ogma, not yet in flight.
 
 ### API key setup
 
