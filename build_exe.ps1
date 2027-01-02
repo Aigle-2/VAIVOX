@@ -80,8 +80,8 @@ $DataFiles = @()
 # (_internal\<name>.dist-info), which most of these licenses require.
 $BundledLibraries = @(
     "cffi", "darkdetect", "keyboard", "numpy", "pid", "pillow", "psutil", "pyperclip",
-    "pystray", "PyYAML", "rapidfuzz", "six", "sounddevice", "soundfile", "text2digits",
-    "ttkbootstrap", "typing_extensions", "wcwidth"
+    "pystray", "PyYAML", "rapidfuzz", "sherpa-onnx", "sherpa-onnx-core",
+    "six", "sounddevice", "soundfile", "text2digits", "ttkbootstrap", "typing_extensions", "wcwidth"
 )
 $LicenseMetadata = $BundledLibraries | ForEach-Object { "--copy-metadata"; $_ }
 
@@ -148,6 +148,7 @@ $PyInstallerArgs = @(
     "--onedir",
     "--noconsole",
     "--copy-metadata", "vaivox",
+    "--collect-binaries", "sherpa_onnx",
     "--distpath", $PackageRoot,
     "--name", $AppName
 ) + $LicenseMetadata + $ExcludeModules + $DataFiles + @("--paths", "src", "src\vaivox\main.py")

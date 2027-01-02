@@ -282,7 +282,7 @@ def build(
             hook_installer = DcsHookInstaller(panel_path, menu_port)
 
     stt_keyterms = SttKeyterms(config, reconciliation_vocabulary, get_mission_keyterms)
-    speech_to_text = create_stt_backend(config, stt_keyterms)
+    speech_to_text = create_stt_backend(config, stt_keyterms, reporter)
     command_sink = VoiceAttackCommandSink(
         config.get_voiceattack_host(),
         config.get_voiceattack_port(),

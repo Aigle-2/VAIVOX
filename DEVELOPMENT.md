@@ -26,11 +26,11 @@ overwritten every time the server starts.
 Install the app runtime (GUI + audio) and launch it:
 
 ```console
-uv sync --extra app        # API backends (elevenlabs/openai/deepgram)
+uv sync --extra app        # every backend except faster_whisper
 uv run vaivox              # launch the app
 ```
 
-For the local on-device faster-whisper backend, sync the full extra instead:
+For the optional faster-whisper backend, sync the full extra instead:
 
 ```console
 uv sync --extra full       # adds torch / faster-whisper / transformers
@@ -41,8 +41,8 @@ uv sync --extra full       # adds torch / faster-whisper / transformers
 
 ## Creating the executable
 
-The recommended build is the **API-only** executable. It excludes Torch,
-faster-whisper, and related local-model dependencies, so the package is smaller and
+The recommended build is the **API-only** executable. It recognizes speech online, or on the
+processor with Parakeet. It excludes Torch, faster-whisper, and their dependencies, so the package is smaller and
 does not reserve GPU resources DCS needs.
 
 Double-click:
@@ -58,7 +58,7 @@ dist\release\VAIVOX v<version>\VAIVOX.exe
 dist\release\VAIVOX v<version>.zip
 ```
 
-For the larger offline-capable build with local `faster_whisper` support, double-click:
+For the larger build with `faster_whisper` support, double-click:
 
 ```console
 build_full.cmd

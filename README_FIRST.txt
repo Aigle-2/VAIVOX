@@ -5,6 +5,9 @@ Quick start
 -----------
 
 1. Double-click "Set STT API Key.cmd" once and paste your provider API key.
+   To use VAIVOX without a key, write stt_backend=parakeet in
+   %LOCALAPPDATA%\VAIVOX\settings.cfg instead: speech is then recognized on your computer.
+   The first start downloads the model (480 MB).
 2. Double-click "Install VAIVOX VoiceAttack Plugin.exe" to copy the plugin into your
    VoiceAttack 2 user Apps folder automatically and remove stale duplicate VAIVOX plugin
    copies from detected VoiceAttack install folders.

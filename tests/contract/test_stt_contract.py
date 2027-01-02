@@ -22,8 +22,15 @@ from vaivox.infrastructure.stt.elevenlabs import ElevenLabsBackend
 from vaivox.infrastructure.stt.factory import create_stt_backend
 from vaivox.infrastructure.stt.faster_whisper import FasterWhisperBackend
 from vaivox.infrastructure.stt.openai import OpenAIBackend
+from vaivox.infrastructure.stt.parakeet import ParakeetBackend
 
-ALL_BACKENDS = [FasterWhisperBackend, DeepgramBackend, ElevenLabsBackend, OpenAIBackend]
+ALL_BACKENDS = [
+    FasterWhisperBackend,
+    DeepgramBackend,
+    ElevenLabsBackend,
+    OpenAIBackend,
+    ParakeetBackend,
+]
 API_BACKENDS = [DeepgramBackend, ElevenLabsBackend, OpenAIBackend]
 
 API_RESPONSES = [

@@ -80,6 +80,7 @@ Expand-Archive VAIVOX.zip -DestinationPath .
 | --- | --- | --- |
 | DCS World, VoiceAttack 2 (2.1.8 or later), VAICOM Community | User | They have their own installers |
 | Speech-to-text key | User | Double-click `Set STT API Key.cmd` |
+| Or speech recognition without a key | Agent, if the user prefers it | `stt_backend=parakeet` in the user settings. The next start downloads a model (480 MB). |
 | VoiceAttack plugin | Agent | Below |
 | VoiceAttack options: speech recognition off, plugins on | User | [README, steps 1 and 2](https://github.com/Aigle-2/VAIVOX#configuring-voiceattack) |
 | Push-to-talk buttons, VAICOM keywords | User | [VAICOM guide](https://github.com/Aigle-2/VAIVOX/blob/main/VAICOM%20PRO/VAICOM_INTEGRATION.md): give the steps one at a time |

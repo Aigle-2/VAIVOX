@@ -284,6 +284,10 @@ but never anything that does I/O (sockets, files, mic, network, UI).
     command of the pilot's own profile. An unknown aircraft changes nothing. The hook (v12)
     reads the aircraft from `DCS.getPlayerUnitType`, confirmed in a live mission (`F-4E-45MC`).
     Gate: `tests/eval/test_aircraft_eval.py`.
+  - **Local speech recognition** (ADR-0019) ✅: `infrastructure/stt/parakeet.py` runs Parakeet on the
+    processor through `sherpa_onnx`, in the `app` extra, so the normal release has it.
+    `parakeet_model.py` downloads the pinned model once. The library version, the model, and the blank
+    penalty are the same as in Ogma: change them in both. `faster_whisper` remains for the full build.
   - **Agent API/MCP** (ADR-0010) ✅ read API **+ gated actions + MCP**: introspection
     endpoints `/status`, `/metrics`, `/reconciliations`, `/vocabulary` + `POST
     /reconcile/dry-run` over query use cases (off by default, localhost, optional bearer
@@ -400,7 +404,7 @@ opt-in because its libraries are imported lazily:
 
 ```bash
 uv sync --extra app         # + ttkbootstrap/sounddevice/keyboard/... (run the real app)
-uv sync --extra full        # + torch/faster-whisper/transformers (local STT)
+uv sync --extra full        # + torch/faster-whisper/transformers (optional Whisper backend)
 uv sync --extra mcp         # + the `mcp` SDK (the vaivox-mcp agent server, ADR-0010)
 uv run vaivox               # launch the app (needs --extra app or full)
 uv run --extra mcp vaivox-mcp   # serve the MCP tools over stdio

@@ -14,6 +14,7 @@ from vaivox.infrastructure.config.settings import VaivoxConfiguration
 from vaivox.infrastructure.dcs import flight_programs
 from vaivox.infrastructure.dcs.flight_programs import WindowsFlightPrograms, is_older
 from vaivox.infrastructure.dcs.hook_installer import DcsHookInstaller
+from vaivox.infrastructure.tls import tls_context
 
 STEAM_DCS = r"dcs_install_dir=F:\SteamLibrary\steamapps\common\DCSWorld"
 STANDALONE_DCS = r"dcs_install_dir=C:\DCS World"
@@ -286,7 +287,7 @@ def test_expired_intermediate_certificates_of_windows_are_not_loaded(monkeypatch
         return read_store(store)
 
     monkeypatch.setattr(ssl, "enum_certificates", record)
-    context = flight_programs._tls_context()
+    context = tls_context()
 
     assert stores == ["ROOT"]
     assert context.verify_mode is ssl.CERT_REQUIRED

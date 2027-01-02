@@ -37,3 +37,4 @@ new reconciliation features are built on top of it.
 | [0016](0016-ai-agents-install-and-control.md) | Let AI agents install and control VAIVOX | Accepted |
 | [0017](0017-launch-dcs-in-order.md) | Launch the flight programs in order | Accepted |
 | [0018](0018-ogma-bridge.md) | One radio button for Ogma and VoiceAttack | Accepted |
+| [0019](0019-local-speech-with-parakeet.md) | Recognize speech on this computer with Parakeet | Accepted |

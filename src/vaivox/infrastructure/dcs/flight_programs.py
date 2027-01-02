@@ -7,7 +7,6 @@ import logging
 import os
 import re
 import socket
-import ssl
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -24,6 +23,7 @@ from vaivox.infrastructure.dcs.hook_installer import (
     is_dcs_running,
     is_process_running,
 )
+from vaivox.infrastructure.tls import tls_context
 from vaivox.infrastructure.vocabulary import vaicom_generator_core
 
 _LOGGER = logging.getLogger(__name__)
@@ -251,30 +251,13 @@ def _latest_release(repository: str) -> str | None:
         with request.urlopen(
             request.Request(address, headers={"User-Agent": "VAIVOX"}),
             timeout=3,
-            context=_tls_context(),
+            context=tls_context(),
         ) as response:
             tag = json.loads(response.read(1024 * 1024)).get("tag_name")
     except (OSError, HTTPException, ValueError, AttributeError) as error:
         _LOGGER.info("Could not read the latest version of %s: %s", repository, error)
         return None
     return tag if isinstance(tag, str) else None
-
-
-def _tls_context() -> ssl.SSLContext:
-    """Return a verifying context that trusts only the Windows root certificates.
-
-    Python also loads the intermediate certificates Windows has cached. An expired one, such as
-    the ``ISRG Root X2`` of 2025, then wins over the valid one GitHub sends, and the check fails.
-    """
-    if sys.platform != "win32":
-        return ssl.create_default_context()
-    roots = b"".join(
-        certificate
-        for certificate, encoding, trust in ssl.enum_certificates("ROOT")
-        if encoding == "x509_asn"
-        and (trust is True or (trust and ssl.Purpose.SERVER_AUTH.oid in trust))
-    )
-    return ssl.create_default_context(cadata=roots) if roots else ssl.create_default_context()
 
 
 def _file_version(program: Path) -> str | None:

@@ -10,13 +10,24 @@ library is in `_internal\<name>.dist-info`. Versions are pinned in
 | --- | --- |
 | LGPL-3.0 | [pystray](https://github.com/moses-palmer/pystray) |
 | LGPL-2.1 | [libsndfile](https://github.com/libsndfile/libsndfile), shipped by soundfile as a separate DLL |
-| Apache-2.0 | pid |
+| Apache-2.0 | pid, [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) |
 | BSD | darkdetect, numpy, psutil, pyperclip, soundfile |
 | MIT and similar | cffi, keyboard, pillow, PyYAML, rapidfuzz, six, sounddevice (with PortAudio), text2digits, ttkbootstrap, wcwidth |
 | PSF-2.0 | Python, typing_extensions |
 
 pystray and libsndfile are used unmodified. To run VAIVOX with your own version of either, run it
 or rebuild it from its [source](https://github.com/Aigle-2/VAIVOX) with `build_exe.ps1`.
+
+sherpa-onnx carries [ONNX Runtime](https://github.com/microsoft/onnxruntime), under the MIT License
+(Copyright (c) Microsoft Corporation).
+
+## Speech model downloaded on request
+
+With `stt_backend=parakeet`, VAIVOX downloads NVIDIA's
+[Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2), or
+[v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), converted by the sherpa-onnx project. Both are
+under the [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) license. The release does not
+contain them.
 
 VAIVOX also interoperates with, but does not contain, the software below.
 
