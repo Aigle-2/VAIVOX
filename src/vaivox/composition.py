@@ -81,6 +81,8 @@ from vaivox.infrastructure.inbound.control_server import ControlSocketServer
 from vaivox.infrastructure.kneeboard.sink import KneeboardSink
 from vaivox.infrastructure.llm.factory import build_model_source
 from vaivox.infrastructure.llm.language_settings import active_languages
+from vaivox.infrastructure.ogma.bridge import OgmaBridge
+from vaivox.infrastructure.ogma.client import OgmaClient
 from vaivox.infrastructure.reload.matching import MatchingGeneration, ReloadableMatching
 from vaivox.infrastructure.stt.factory import create_stt_backend
 from vaivox.infrastructure.stt.keyterms import SttKeyterms
@@ -148,6 +150,8 @@ class WiredApp:
         translate_commands: The one-time translation of the command list (ADR-0014). A
             no-op unless other languages are selected.
         launch_dcs: Opens VoiceAttack, SRS, and DCS in the right order (ADR-0017).
+        ogma_bridge: The link to Ogma's voice ATC (ADR-0018), which sends nothing unless the
+            pilot turned it on. The entry point starts it.
         api_server: The introspection API server, or ``None`` when disabled.
         menu_listener: The live F10 menu UDP listener (ADR-0012), or ``None`` when the live
             menu is disabled. The entry point starts it on a daemon thread.
@@ -169,6 +173,7 @@ class WiredApp:
     get_current_aircraft: Callable[[], str | None]
     translate_commands: TranslateCommands
     launch_dcs: LaunchDcs
+    ogma_bridge: OgmaBridge
     api_server: IntrospectionServer | None = None
     menu_listener: MissionMenuListener | None = None
     hook_installer: DcsHookInstaller | None = None
@@ -233,8 +238,15 @@ def build(
         with mission_phrase_lock:
             return mission_display_phrases
 
+    ogma_bridge = OgmaBridge(
+        OgmaClient(config.get_ogma_port()),
+        lambda: config.get_bool_setting("ogma_bridge", False),
+        reporter,
+        exit_event,
+    )
+
     def get_mission_keyterms() -> list[str]:
-        return _mission_keyterms_from_phrases(get_mission_phrases())
+        return [*_mission_keyterms_from_phrases(get_mission_phrases()), *ogma_bridge.words()]
 
     # Build the authoritative live-index provider before the dispatcher. Both vocabulary
     # overlay and send-time dispatch consult the same current-session map (ADR-0012).
@@ -365,7 +377,7 @@ def build(
         lambda: active_languages(config),
     )
 
-    start_recording = StartRecording(recorder, reporter)
+    start_recording = StartRecording(recorder, reporter, ogma_bridge)
     stop_and_reconcile = StopAndReconcile(
         recorder,
         speech_to_text,
@@ -382,6 +394,7 @@ def build(
         activity,
         interpret_command,
         _run_in_background,
+        ogma_bridge,
     )
     shutdown = Shutdown(
         request_shutdown,
@@ -534,6 +547,7 @@ def build(
         launch_dcs=LaunchDcs(
             WindowsFlightPrograms(config, hook_installer), reporter, exit_event.wait
         ),
+        ogma_bridge=ogma_bridge,
         api_server=api_server,
         menu_listener=menu_listener,
         hook_installer=hook_installer,

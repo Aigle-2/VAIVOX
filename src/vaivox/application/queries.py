@@ -25,6 +25,7 @@ from vaivox.domain.commands.interpretation import StaticCommand
 from vaivox.domain.commands.model import VaicomF10Action
 from vaivox.domain.reconciliation.pipeline import reconcile
 from vaivox.domain.telemetry.model import (
+    OGMA,
     CommandResolutionSummary,
     MatchOutcome,
     ReconciliationOutcome,
@@ -273,7 +274,8 @@ class ComputeMetrics:
         Returns:
             The computed :class:`LiveMetrics`.
         """
-        events = self._telemetry.recent(window)
+        # A call taken by Ogma never was a command (ADR-0018).
+        events = [event for event in self._telemetry.recent(window) if event.destination != OGMA]
         total = len(events)
         match = wrong_match = not_found = unknown = abstain = 0
         for event in events:

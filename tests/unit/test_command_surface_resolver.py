@@ -580,3 +580,27 @@ def test_duplicate_embedded_labels_with_stop_word_context_only_abstain() -> None
 
     assert resolution.decision is CommandResolutionDecision.ABSTAINED
     assert resolution.score == 100.0
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("flex north", True),  # the whole label
+        ("set callsign chaos", True),  # the anchored grammar
+        ("select tacan 5 4", True),  # a complete pattern
+        ("request flex north departure", False),  # a label inside a longer call
+        ("flex nort", False),  # a resemblance
+        ("order a pizza", False),
+    ],
+)
+def test_word_for_word_is_never_claimed_for_a_guess(query: str, expected: bool) -> None:
+    resolver = CommandSurfaceResolver(
+        [_f10("FLEX NORTH"), _f10("CHAOS"), _voiceattack("[Set;Select] TACAN [0..9] [0..9]")]
+    )
+    assert resolver.resolve(query).word_for_word is expected
+
+
+def test_an_unavailable_command_said_word_for_word_is_still_known() -> None:
+    resolution = CommandSurfaceResolver([_f10("FLEX NORTH", available=False)]).resolve("flex north")
+    assert resolution.decision is CommandResolutionDecision.REJECTED
+    assert resolution.word_for_word is True

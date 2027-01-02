@@ -156,3 +156,9 @@ def test_the_shortlist_finds_the_own_command_through_the_general_wordings():
     in_viper = [candidate.command for candidate in shortlist("mets les cales", commands, VIPER)]
     assert in_viper[0] == "Place the Wheelchocks"
     assert "Ground Chocks Place" not in in_viper
+
+
+def test_the_aircraft_own_command_keeps_what_was_said_word_for_word():
+    assert _resolver().resolve("Place the Wheelchocks", F4).word_for_word is True
+    assert _snapper().snap("Place the Wheelchocks", F4).exact is True
+    assert _snapper().snap("Place the Wheel chock", F4).exact is False

@@ -190,7 +190,12 @@ class CommandResolutionDecision(StrEnum):
 
 @dataclass(frozen=True)
 class CommandResolution:
-    """Result of resolving an utterance against command surfaces."""
+    """Result of resolving an utterance against command surfaces.
+
+    Attributes:
+        word_for_word: Whether the whole utterance is this command, and not a guess. It says
+            nothing about ``decision``: a known command may still be unavailable.
+    """
 
     decision: CommandResolutionDecision
     surface: CommandSurface | None = None
@@ -198,6 +203,7 @@ class CommandResolution:
     score: float = 0.0
     reason_code: str | None = None
     reason: str | None = None
+    word_for_word: bool = False
 
 
 @dataclass(frozen=True)

@@ -105,6 +105,7 @@ class SnapResult:
         score: The best candidate's score (0-100), or ``0.0`` for an empty index.
         near_misses: The top-N scored candidates, populated only when ``ABSTAINED`` (the
             abstain-band output that doubles as the near-miss report, ADR-0006).
+        exact: Whether the input is a known phrase, word for word.
     """
 
     decision: SnapDecision
@@ -112,6 +113,7 @@ class SnapResult:
     candidate: str | None = None
     score: float = 0.0
     near_misses: tuple[NearMiss, ...] = field(default_factory=tuple)
+    exact: bool = False
 
 
 class PhraseSnapper:
@@ -209,6 +211,7 @@ class PhraseSnapper:
                 text=exact_phrase,
                 candidate=exact_phrase,
                 score=100.0,
+                exact=True,
             )
 
         scored = _top_scores(query, self._normalized, limit=_NEAR_MISS_LIMIT)

@@ -7,6 +7,10 @@
 - **Speech recognition on your computer**, with `stt_backend=parakeet`: no key, no cost, nothing sent, and
   the graphics card stays free for DCS. It is in the normal release and downloads its model once (480 MB).
   ElevenLabs stays the default. With Parakeet, turn on the AI fallback too.
+- **Ogma bridge**, off by default. One radio button for the voice ATC
+  [Ogma](https://github.com/Complexfr/Ogma---DCS-World-ATC) and VoiceAttack: VAIVOX asks Ogma whether a
+  call is for its controllers and sends the rest to VoiceAttack, never both. It needs a version of Ogma
+  that has the bridge.
 
 ### Changed
 
@@ -15,6 +19,8 @@
 ### Known limits
 
 - Parakeet was measured with synthetic voices only, not with real pilots.
+- The Ogma bridge passes the automated tests against a fake Ogma. It has not been tried with the real
+  one, or in flight.
 
 ## 0.11.0 (2026-12-31)
 

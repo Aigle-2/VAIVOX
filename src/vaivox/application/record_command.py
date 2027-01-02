@@ -14,6 +14,9 @@ from dataclasses import dataclass, replace
 from vaivox.application.interpret_command import Interpretation, InterpretCommand
 from vaivox.application.learn_from_outcome import LearnFromOutcome
 from vaivox.application.ports import (
+    AtcBridge,
+    AtcDecision,
+    AtcReply,
     AudioRecorder,
     Clock,
     CommandDispatcher,
@@ -40,6 +43,7 @@ from vaivox.domain.reconciliation.model import ReconciliationResult
 from vaivox.domain.reconciliation.pipeline import reconcile
 from vaivox.domain.reconciliation.snapper import NearMiss, SnapDecision, SnapResult
 from vaivox.domain.telemetry.model import (
+    OGMA,
     CommandResolutionSummary,
     MatchOutcome,
     ReconciliationOutcome,
@@ -66,15 +70,22 @@ _ATTRIBUTABLE_KINDS = (VocabularyKind.FUZZY_WORD, VocabularyKind.WORD_MAPPING)
 class StartRecording:
     """Begin capturing push-to-talk audio."""
 
-    def __init__(self, recorder: AudioRecorder, reporter: StatusReporter) -> None:
+    def __init__(
+        self,
+        recorder: AudioRecorder,
+        reporter: StatusReporter,
+        atc_bridge: AtcBridge | None = None,
+    ) -> None:
         """Wire the recorder and status reporter.
 
         Args:
             recorder: The audio recorder port.
             reporter: The user-facing status reporter port.
+            atc_bridge: The voice ATC sharing the radio button (ADR-0018), or ``None``.
         """
         self._recorder = recorder
         self._reporter = reporter
+        self._atc_bridge = atc_bridge
 
     def execute(self) -> None:
         """Start a recording, ignoring the command if one is already in progress."""
@@ -84,7 +95,15 @@ class StartRecording:
             return
         _LOGGER.info("Starting recording...")
         self._reporter.report("Starting recording...", StatusLevel.DETAIL)
-        self._recorder.start()
+        if self._atc_bridge is None:
+            self._recorder.start()
+            return
+        self._atc_bridge.press()
+        try:
+            self._recorder.start()
+        except Exception:
+            self._atc_bridge.release()
+            raise
 
 
 class StopAndReconcile:
@@ -107,6 +126,7 @@ class StopAndReconcile:
         activity: UtteranceActivity | None = None,
         interpret_command: InterpretCommand | None = None,
         run_in_background: Callable[[Callable[[], None]], None] | None = None,
+        atc_bridge: AtcBridge | None = None,
     ) -> None:
         """Wire the ports the stop-and-reconcile flow depends on.
 
@@ -140,6 +160,7 @@ class StopAndReconcile:
             run_in_background: Runs the language-model step off the calling thread. That
                 thread also receives the next push-to-talk press, so waiting for the model
                 on it would cut off the start of the next utterance. ``None`` waits.
+            atc_bridge: The voice ATC sharing the radio button (ADR-0018), or ``None``.
         """
         self._recorder = recorder
         self._stt = speech_to_text
@@ -156,6 +177,7 @@ class StopAndReconcile:
         self._activity = activity if activity is not None else UtteranceActivity()
         self._interpret_command = interpret_command
         self._run_in_background = run_in_background
+        self._atc_bridge = atc_bridge
         self._utterance_number = 0
 
     def execute(self) -> None:
@@ -173,18 +195,26 @@ class StopAndReconcile:
         # The in-flight window opens BEFORE recorder.stop() clears is_recording, so the
         # ADR-0009 idle gate never sees a gap between capture and routing.
         with self._activity.track():
-            audio_path = self._recorder.stop()
-            if audio_path is None:
-                self._reporter.report("Audio file not found!", StatusLevel.ERROR)
-                return
+            try:
+                self._finish_recording()
+            finally:
+                # Nothing heard, an error, or a kneeboard note: the ATC stops waiting.
+                if self._atc_bridge is not None:
+                    self._atc_bridge.release()
 
-            result = self._transcribe_and_reconcile(audio_path)
-            if result is None or not result.command_text:
-                _LOGGER.info("No transcription result.")
-                self._reporter.report("No transcription result", StatusLevel.DETAIL)
-                return
+    def _finish_recording(self) -> None:
+        audio_path = self._recorder.stop()
+        if audio_path is None:
+            self._reporter.report("Audio file not found!", StatusLevel.ERROR)
+            return
 
-            self._route(result)
+        result = self._transcribe_and_reconcile(audio_path)
+        if result is None or not result.command_text:
+            _LOGGER.info("No transcription result.")
+            self._reporter.report("No transcription result", StatusLevel.DETAIL)
+            return
+
+        self._route(result)
 
     def _transcribe_and_reconcile(self, audio_path: str) -> ReconciliationResult | None:
         """Transcribe and reconcile, returning ``None`` on blank audio or failure."""
@@ -241,6 +271,7 @@ class StopAndReconcile:
             interpret_command=self._interpret_command,
             run_in_background=self._run_in_background,
             still_wanted=still_wanted,
+            atc_bridge=self._atc_bridge,
         )
 
 
@@ -249,7 +280,7 @@ class RouteOutcome:
     """The result of routing a reconciled command (ADR-0010 simulate + the PTT flow).
 
     Attributes:
-        destination: ``"voiceattack"`` or ``"kneeboard"``.
+        destination: ``"voiceattack"``, ``"kneeboard"``, or ``"ogma"``.
         sent_text: The exact text dispatched to that destination.
         snap: The phrase-snap result on the VoiceAttack path, or ``None`` for a kneeboard
             note (never snapped).
@@ -280,6 +311,7 @@ def route_command(
     interpret_command: InterpretCommand | None = None,
     run_in_background: Callable[[Callable[[], None]], None] | None = None,
     still_wanted: Callable[[], bool] = lambda: True,
+    atc_bridge: AtcBridge | None = None,
 ) -> RouteOutcome:
     """Route a reconciled command, record telemetry, and stamp usage (PTT + simulate).
 
@@ -296,6 +328,9 @@ def route_command(
     UDP F10 sink (fire-and-forget — no match, ADR-0012). When nothing resolves, the legacy
     phrase snapper picks a static VoiceAttack command. Positive VoiceAttack matches credit
     the contributing vocabulary entries with usage (ADR-0004 attribution).
+
+    With an ``atc_bridge``, the sentence has one recipient: unless the ATC leaves it, nothing
+    is dispatched, learned, or sent to the language model (ADR-0018).
 
     Args:
         result: The staged reconciliation result to route.
@@ -317,6 +352,7 @@ def route_command(
         run_in_background: Runs the language-model step, with the bookkeeping that follows
             it, off the calling thread. ``None`` waits for it.
         still_wanted: Whether a late answer from the model may still be dispatched.
+        atc_bridge: The voice ATC asked before any dispatch, or ``None``.
 
     Returns:
         The :class:`RouteOutcome` describing where the command went, the snap result, and
@@ -340,6 +376,14 @@ def route_command(
         destination, sent_text = "kneeboard", note_text
     else:
         resolution = surface_matcher.resolve(command)
+        if atc_bridge is not None and atc_bridge.linked:
+            word_for_word = resolution.word_for_word or snapper.snap(command).exact
+            reply = atc_bridge.call(result.raw_text, word_for_word)
+            if reply.decision is not AtcDecision.LEFT:
+                _report_atc_reply(result.raw_text, reply, reporter)
+                taken = _atc_outcome(result.raw_text, resolution, reply)
+                telemetry.record(_provenance(result, taken))
+                return taken
         _report_resolution_diagnostics(command, resolution, reporter)
         if (
             resolution.decision is CommandResolutionDecision.RESOLVED
@@ -408,20 +452,7 @@ def route_command(
             # dispatch. A confirmed not-matched / snap-abstained outcome yields a proposal
             # (propose-only by default; auto-apply writes a LEARNED mapping, ADR-0006).
             learn_from_outcome.execute(result, outcome.snap, outcome.match)
-        telemetry.record(
-            ReconciliationOutcome(
-                raw_text=result.raw_text,
-                cleaned_text=result.cleaned_text,
-                command_text=result.command_text,
-                sent_text=outcome.sent_text,
-                destination=outcome.destination,
-                match=outcome.match,
-                snap=_snap_summary(outcome.snap),
-                resolution=_resolution_summary(outcome.resolution),
-                dispatch=outcome.dispatch,
-                interpretation=None if interpretation is None else interpretation.summary,
-            )
-        )
+        telemetry.record(_provenance(result, outcome, interpretation))
 
     if (
         interpret_command is None
@@ -565,6 +596,43 @@ class SimulateUtterance:
             StatusLevel.DETAIL,
         )
         return outcome
+
+
+def _atc_outcome(text: str, resolution: CommandResolution, reply: AtcReply) -> RouteOutcome:
+    """Describe a sentence the ATC has, or may have."""
+    return RouteOutcome(
+        destination=OGMA,
+        sent_text=text,
+        snap=None,
+        resolution=resolution,
+        dispatch=DispatchOutcome(
+            target_kind=OGMA,
+            accepted=reply.decision is AtcDecision.TAKEN and reply.heard,
+            detail=(
+                "no answer" if reply.decision is AtcDecision.UNKNOWN else reply.why or reply.by
+            ),
+        ),
+    )
+
+
+def _provenance(
+    result: ReconciliationResult,
+    outcome: RouteOutcome,
+    interpretation: Interpretation | None = None,
+) -> ReconciliationOutcome:
+    """Build the telemetry record of one utterance."""
+    return ReconciliationOutcome(
+        raw_text=result.raw_text,
+        cleaned_text=result.cleaned_text,
+        command_text=result.command_text,
+        sent_text=outcome.sent_text,
+        destination=outcome.destination,
+        match=outcome.match,
+        snap=_snap_summary(outcome.snap),
+        resolution=_resolution_summary(outcome.resolution),
+        dispatch=outcome.dispatch,
+        interpretation=None if interpretation is None else interpretation.summary,
+    )
 
 
 def _stamp_matched_usage(matched_text: str, repository: VocabularyRepository, clock: Clock) -> None:
@@ -745,6 +813,23 @@ def _report_resolution_diagnostics(
         return
 
     reporter.report("Command surface: raw fallback", StatusLevel.DETAIL)
+
+
+def _report_atc_reply(text: str, reply: AtcReply, reporter: StatusReporter | None) -> None:
+    """Tell the pilot what became of a sentence that did not go to VoiceAttack."""
+    if reporter is None:
+        return
+    if reply.decision is AtcDecision.UNKNOWN:
+        reporter.report(
+            "Ogma did not answer. Nothing was sent to VoiceAttack: say it again.",
+            StatusLevel.ERROR,
+        )
+    elif reply.heard:
+        reporter.report(f"Sent to Ogma: '{text}'", StatusLevel.SUCCESS)
+    else:
+        reporter.report(
+            f"Ogma: {reply.why or 'no controller heard this call'}", StatusLevel.WARNING
+        )
 
 
 def _report_dispatch_rejection(
