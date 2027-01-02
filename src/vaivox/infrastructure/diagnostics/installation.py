@@ -25,11 +25,12 @@ from vaivox.infrastructure.dcs.hook_installer import (
     discover_panel_path,
     has_duplicate_vaicom_code,
 )
+from vaivox.infrastructure.stt.parakeet_model import missing_files, model_dir
 from vaivox.infrastructure.vocabulary import vaicom_generator_core
 from vaivox.infrastructure.vocabulary.command_catalog import load_command_catalog
 
 _PLUGIN_DLL = "VaivoxVAPlugin.dll"
-_LOCAL_BACKEND = "faster_whisper"
+_LOCAL_BACKENDS = ("parakeet", "faster_whisper")
 _GUIDE = "https://github.com/Aigle-2/VAIVOX/blob/main"
 _VAICOM_GUIDE = f"{_GUIDE}/VAICOM%20PRO/VAICOM_INTEGRATION.md"
 
@@ -100,6 +101,7 @@ class InstallationFacts:
     stt_backend: str
     stt_key_name: str | None
     stt_key_present: bool
+    speech_model_missing: bool
     command_count: int
     app_running: bool
     plugin_listening: bool
@@ -123,7 +125,7 @@ def collect_facts(config: VaivoxConfiguration) -> InstallationFacts:
     backend = config.get_stt_backend()
     key_name = (
         None
-        if backend == _LOCAL_BACKEND
+        if backend in _LOCAL_BACKENDS
         else config.get_provider_setting(backend, "api_key_env", f"{backend.upper()}_API_KEY")
     )
     return InstallationFacts(
@@ -145,6 +147,7 @@ def collect_facts(config: VaivoxConfiguration) -> InstallationFacts:
         stt_backend=backend,
         stt_key_name=key_name,
         stt_key_present=key_name is not None and _environment_variable_is_set(key_name),
+        speech_model_missing=backend == "parakeet" and bool(missing_files(model_dir(config))),
         command_count=len(load_command_catalog(config.app_data_location)),
         app_running=is_listening(config.get_control_host(), config.get_control_port()),
         plugin_listening=is_listening(config.get_voiceattack_host(), config.get_voiceattack_port()),
@@ -286,6 +289,15 @@ def _plugin_check(facts: InstallationFacts) -> Check:
 
 
 def _speech_check(facts: InstallationFacts) -> Check:
+    if facts.speech_model_missing:
+        return Check(
+            "speech_to_text",
+            CheckStatus.WARNING,
+            "Speech is recognized on this computer, but the speech model is not there yet",
+            "Start VAIVOX: it downloads the model once (480 MB). If parakeet_model_dir is set in "
+            "settings.cfg, check that folder instead.",
+            Actor.AGENT,
+        )
     if facts.stt_key_name is None:
         return Check(
             "speech_to_text", CheckStatus.OK, "Speech is recognized on this computer, without a key"

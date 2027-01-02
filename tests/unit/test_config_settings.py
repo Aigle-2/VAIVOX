@@ -130,7 +130,7 @@ def test_empty_string_values_fall_back_to_defaults(tmp_path) -> None:
     )
 
     assert config.get_voiceattack_host() == VAIVOX.voiceattack_host
-    assert config.get_stt_backend() == "faster_whisper"
+    assert config.get_stt_backend() == "parakeet"
     assert config.get_theme() == "default"
     assert config.get_whisper_model() == "small.en"
     assert config.get_setting("stt_backend", "faster_whisper") == "faster_whisper"

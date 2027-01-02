@@ -47,8 +47,8 @@ class FasterWhisperBackend:
         except ImportError as import_error:
             raise SpeechToTextError(
                 "The faster_whisper backend requires the full build with torch and "
-                "faster-whisper installed. Use the API build with stt_backend=elevenlabs, "
-                "openai, or deepgram; or rebuild with the full profile."
+                "faster-whisper installed. To recognize speech on this computer without it, set "
+                "stt_backend=parakeet."
             ) from import_error
 
         if whisper_device.upper() == "GPU":

@@ -1,1 +1,1 @@
-"""Speech-to-text adapters (ElevenLabs, OpenAI, Deepgram, faster-whisper) and factory."""
+"""Speech-to-text adapters (ElevenLabs, OpenAI, Deepgram, Parakeet, faster-whisper) and factory."""

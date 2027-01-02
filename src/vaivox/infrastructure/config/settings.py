@@ -336,7 +336,7 @@ class VaivoxConfiguration:
 
     def get_stt_backend(self) -> str:
         """Return the speech-to-text backend provider to use."""
-        return self.get_setting("stt_backend", "faster_whisper").strip().lower()
+        return self.get_setting("stt_backend", "parakeet").strip().lower()
 
     def get_stt_language(self) -> str:
         """Return the language hint used for transcription."""

@@ -58,6 +58,7 @@ app = [
     "pillow>=13",  # security floor; see [tool.uv] override-dependencies
     "pid",
     "darkdetect",
+    "sherpa-onnx==2.0.4",  # local speech recognition (ADR-0019); the version Ogma uses
 ]
 # Local, on-device speech-to-text on top of the app runtime (the former
 # requirements.txt). Install with `uv sync --extra full`. CUDA torch wheels need the
@@ -199,6 +200,7 @@ module = [
     "ttkbootstrap.*",
     "sounddevice.*",
     "soundfile.*",
+    "sherpa_onnx.*",
     "pystray.*",
     "rapidfuzz.*",
     "text2digits.*",

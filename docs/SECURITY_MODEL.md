@@ -30,6 +30,15 @@ without the secrets, and the history of what you said, and gives them to your ag
 to its AI provider. It can act only through the introspection API, with the same two settings
 (ADR-0016).
 
+## Speech Recognition
+
+With `elevenlabs` (default), `openai`, or `deepgram`, VAIVOX sends that provider what you say while you
+hold push-to-talk, with words from your vocabulary. With `parakeet` or `faster_whisper`, your voice
+stays on this computer.
+
+`parakeet` downloads its model once from GitHub. VAIVOX refuses a file whose SHA-256 is not the expected
+one, and unpacks only the files it knows (ADR-0019).
+
 ## Secrets
 
 Provider keys should live in user environment variables, not in `settings.cfg`. VAIVOX

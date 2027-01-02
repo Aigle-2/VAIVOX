@@ -1,5 +1,21 @@
 # Changelog
 
+## Next version (not released yet)
+
+### New
+
+- **Speech recognition on your computer**, with `stt_backend=parakeet`: no key, no cost, nothing sent, and
+  the graphics card stays free for DCS. It is in the normal release and downloads its model once (480 MB).
+  ElevenLabs stays the default. With Parakeet, turn on the AI fallback too.
+
+### Changed
+
+- If `stt_backend` is empty, VAIVOX uses `parakeet` instead of `faster_whisper`.
+
+### Known limits
+
+- Parakeet was measured with synthetic voices only, not with real pilots.
+
 ## 0.11.0 (2026-12-31)
 
 First public release of VAIVOX. It replaces

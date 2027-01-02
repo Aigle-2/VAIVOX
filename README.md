@@ -14,7 +14,8 @@ corrects the result toward the commands you really have, and shows whether Voice
 ## Features
 
 - **Accurate speech recognition** with ElevenLabs (default), OpenAI, or Deepgram, without using the
-  graphics card DCS needs. A local Whisper model can be used offline instead.
+  graphics card DCS needs. [Parakeet](#on-your-computer-without-a-key) works on your computer instead:
+  no key, nothing sent.
 - **Knows your commands.** VAIVOX reads the vocabulary of your own VAICOM install, and corrects
   callsigns, airfields, and near-misses toward it.
 - **Mission F10 menu by voice**, read live from DCS.
@@ -36,10 +37,11 @@ VAIVOX is young: see the known limits in the [changelog](CHANGELOG.md).
 - **Windows**, **DCS World**, and a microphone set as the Windows default input.
 - **[VoiceAttack 2](https://voiceattack.com)**, version 2.1.8 or later. VoiceAttack 1 is not supported.
 - **[VAICOM Community](https://github.com/Penecruz/VAICOM-Community)**, to turn the commands into DCS radio calls.
-- **An API key** for one speech-to-text provider: ElevenLabs (default), OpenAI, or Deepgram.
+- **An API key** for one speech-to-text provider, ElevenLabs (default), OpenAI, or Deepgram, unless you
+  [use Parakeet](#on-your-computer-without-a-key).
   VAIVOX sends it only what you say while holding push-to-talk. See the
   [cost estimate](#elevenlabs-cost-estimate).
-- A graphics card is only needed for the local `faster_whisper` backend, which needs no API key.
+- A graphics card is only needed for the optional `faster_whisper` backend.
 
 ---
 
@@ -51,7 +53,8 @@ You do not need Python, Git, or any developer tool.
 
 1. Download `VAIVOX v<version>.zip` from [GitHub Releases](https://github.com/Aigle-2/VAIVOX/releases)
    and extract it anywhere, for example to your Desktop.
-2. Double-click `Set STT API Key.cmd` and paste your provider's API key.
+2. Double-click `Set STT API Key.cmd` and paste your provider's API key, or
+   [use Parakeet](#on-your-computer-without-a-key).
 3. Close VoiceAttack, then double-click `Install VAIVOX VoiceAttack Plugin.exe`.
 4. In VoiceAttack, turn off speech recognition and enable plugins: steps 1 and 2 of
    [Configuring VoiceAttack](#configuring-voiceattack).
@@ -142,7 +145,7 @@ The `settings.cfg` file contains configuration for VAIVOX.
 The default values should cover most cases but can be changed:
 
 - `stt_backend` - The speech-to-text backend to use, `elevenlabs` by default.
-  - Supported values: `elevenlabs`, `openai`, `deepgram`, `faster_whisper`
+  - Supported values: `elevenlabs`, `openai`, `deepgram`, `parakeet`, `faster_whisper`
 - `stt_language` - Language hint for transcription, `en` by default for VAICOM English commands.
 - `stt_timeout_seconds` - API request timeout in seconds.
 - `stt_keyterm_sources` - Comma-separated sources used to build provider keyterms without duplicating vocabulary in `settings.cfg`.
@@ -165,6 +168,9 @@ The default values should cover most cases but can be changed:
 - `deepgram_smart_format` - Enables Deepgram smart formatting. Defaults to `true`.
 - `deepgram_detect_language` - Lets Deepgram detect the spoken language instead of sending `stt_language`.
 - `deepgram_max_keyterms` - Maximum generated keyterms to send as Deepgram `keyterm` parameters.
+- `parakeet_model` - `v2` (default, English) or `v3` (25 European languages).
+- `parakeet_model_dir` - Folder that already has the model, so that nothing is downloaded. Empty by default.
+- `parakeet_threads` - Processor threads Parakeet may use. Defaults to `4`.
 - `whisper_model` - The Whisper model to use, `small.en` by default. See the table at the bottom of the README file for options.
   - A smaller size can be specified for reducing the amount of VRAM used, e.g. `base.en` or `tiny.en`
 - `whisper_device` - Which device to run the Whisper transcription process on, `GPU` (default) or `CPU`
@@ -370,6 +376,28 @@ stt_backend=deepgram
 
 Deepgram uses prerecorded transcription with `nova-3` by default. VAIVOX sends a budgeted set of generated DCS/VAICOM keyterms as Deepgram `keyterm` query parameters. See the official [Deepgram prerecorded audio guide](https://developers.deepgram.com/docs/pre-recorded-audio), [Nova-3 model overview](https://developers.deepgram.com/docs/models-languages-overview), and [Keyterm Prompting docs](https://developers.deepgram.com/docs/keyterm).
 
+### On your computer, without a key
+
+Parakeet recognizes speech on your processor, in 0.1 to 0.2 seconds per command on a recent one. It is
+free, sends nothing, and leaves the graphics card to DCS. In `%LOCALAPPDATA%\VAIVOX\settings.cfg`:
+
+```console
+stt_backend=parakeet
+```
+
+The next start downloads the model once (480 MB) and shows its progress. If you have the voice ATC
+[Ogma](https://github.com/Complexfr/Ogma---DCS-World-ATC), use its copy instead:
+
+```console
+parakeet_model_dir=C:\Games\Ogma\models\listen-parakeet-0.6b-v2
+```
+
+Parakeet does not use the keyterms, unlike the online providers. Turn on the
+[AI fallback](#ai-fallback) with it: in our tests with synthetic American voices, the right command
+was sent directly 45 % of the time, and was among the choices given to the AI 99 % of the time. A strong
+accent lowers both. The measures are in
+[ADR-0019](docs/adr/0019-local-speech-with-parakeet.md).
+
 ### ElevenLabs cost estimate
 
 Checked on 2026-12-30. Prices change, so see the [ElevenLabs API pricing page](https://elevenlabs.io/pricing/api).
@@ -407,7 +435,7 @@ The release folder contains the exe, `_internal`, `settings.cfg`, `fuzzy_word.js
 installer, plus the VoiceAttack profile and plugin under `VoiceAttack\`. The maintainer checklist is
 [docs/RELEASE.md](docs/RELEASE.md).
 
-To build the larger offline-capable executable that includes the local `faster_whisper` backend, double-click:
+To build the larger executable that includes the optional `faster_whisper` backend, double-click:
 
 ```console
 build_full.cmd
@@ -415,7 +443,8 @@ build_full.cmd
 
 ### Local Whisper setup
 
-To run fully offline, update `settings.cfg`:
+[Parakeet](#on-your-computer-without-a-key) is simpler and leaves the graphics card to DCS. To use
+Whisper instead, update `settings.cfg`:
 
 ```console
 stt_backend=faster_whisper
@@ -602,7 +631,7 @@ whisper_core_type=standard
 
 ## Performance (AI Model)
 
-If DCS is GPU constrained, use an API backend such as ElevenLabs so transcription does not consume VRAM. This is the default in VAIVOX:
+If DCS is GPU constrained, use `parakeet` or an API backend such as ElevenLabs so transcription does not consume VRAM. This is the default in VAIVOX:
 
 ```console
 stt_backend=elevenlabs
