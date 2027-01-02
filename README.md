@@ -269,11 +269,15 @@ whether the call is for its controllers. Everything else goes to VoiceAttack as 
 goes to both.
 
 Turn on **Ogma bridge** in **Settings**, and the bridge in Ogma, which needs a version that has it.
+Keep both programs up to date: a newer Ogma refuses an older VAIVOX, and says so.
 
 - If the window says that no controller heard you, it also says why, such as a wrong frequency. Nothing
   was sent to VoiceAttack.
 - If it says that Ogma did not answer, nothing was sent either: say it again. If that goes on, restart
   Ogma or turn the bridge off.
+- With the [AI fallback](#ai-fallback) on, its model also tells Ogma what your calls to the controllers
+  mean, so you can use your own words. The text of these calls goes to that provider. If the model does
+  not answer within 3 seconds, Ogma decides alone.
 - Ogma alone recognizes your voice on your computer. Through VAIVOX, your calls to its controllers go to
   your speech-to-text provider, unless you use the local `parakeet`. See
   [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md#ogma-bridge).

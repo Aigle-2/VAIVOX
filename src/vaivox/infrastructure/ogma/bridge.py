@@ -9,14 +9,22 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from queue import Empty, SimpleQueue
 from threading import Event, Lock, Thread
-from time import monotonic
+from time import monotonic, perf_counter
 from typing import Any
 from uuid import uuid4
 
-from vaivox.application.ports import AtcDecision, AtcReply, StatusLevel, StatusReporter
+from vaivox.application.ports import (
+    AtcDecision,
+    AtcInquiry,
+    AtcIntent,
+    AtcReading,
+    AtcReply,
+    StatusLevel,
+    StatusReporter,
+)
 from vaivox.infrastructure.ogma.client import (
     OgmaClient,
     OgmaRefusedError,
@@ -39,6 +47,9 @@ _MAX_WORD_CHARS = 50
 #: A provider refuses the whole request for one term with an unexpected character.
 _WORD = re.compile(r"\w[\w .'/-]*")
 _MAX_REASON_CHARS = 200
+#: The language model is asked to read these: more would be too slow, and Ogma has fewer.
+_MAX_INTENTS = 200
+_MAX_MEANING_CHARS = 400
 
 _NOT_RUNNING = "Ogma is not running. Everything goes to VoiceAttack."
 _ERRORS = {
@@ -73,7 +84,8 @@ class OgmaBridge:
         self._reporter = reporter
         self._exit_event = exit_event
         self._heartbeat = heartbeat
-        self._jobs: SimpleQueue[tuple[str, str]] = SimpleQueue()
+        #: What to send, for which press, and the moment it is about.
+        self._jobs: SimpleQueue[tuple[str, str, float]] = SimpleQueue()
         self._status_lock = Lock()
         self._status = ""
         self._linked = False
@@ -84,6 +96,10 @@ class OgmaBridge:
         #: The last id Ogma may have heard a press for, so that a release is owed.
         self._pressed = ""
         self._press_lock = Lock()
+        #: When the sentence began and ended; ``None`` until then. ``perf_counter`` never goes
+        #: back either, and ``monotonic`` only counts by 16 ms on Windows.
+        self._began: float | None = None
+        self._ended: float | None = None
 
     def start(self) -> None:
         """Start the background thread. It sends nothing while the bridge is off."""
@@ -100,27 +116,40 @@ class OgmaBridge:
 
     def press(self) -> None:
         """Tell Ogma, in the background, that the radio button is down."""
+        self._began, self._ended = perf_counter(), None
         if self.linked:
             self._transmission = uuid4().hex
-            self._jobs.put(("press", self._transmission))
+            self._jobs.put(("press", self._transmission, self._began))
+
+    def recorded(self) -> None:
+        """Note when the sentence ends: Ogma is told with the call."""
+        self._ended = perf_counter()
 
     def release(self) -> None:
         """Tell Ogma, in the background, that the press ends without a call."""
         transmission = self._end_transmission()
         if transmission:
-            self._jobs.put(("release", transmission))
+            self._jobs.put(("release", transmission, self._end()))
 
-    def call(self, text: str, word_for_word: bool) -> AtcReply:
+    def _end(self) -> float:
+        return perf_counter() if self._ended is None else self._ended
+
+    def call(self, text: str, word_for_word: bool, can_classify: bool = False) -> AtcReply:
         """Ask Ogma whether ``text`` is for its controllers, and wait for the answer.
 
         Only an explicit answer, or a request Ogma never received, lets the sentence go
         elsewhere. After a request that may have been processed, the same id is sent once
         more: Ogma then repeats its first answer without acting twice.
+
+        Ogma learns how long ago the sentence began and ended, not when: the two programs
+        need no common clock, and the delay of transcription does not count.
         """
         transmission = self._end_transmission()
+        ended = self._end()
+        began = ended if self._began is None else min(self._began, ended)
         if not self.linked:
             if transmission:
-                self._jobs.put(("release", transmission))
+                self._jobs.put(("release", transmission, ended))
             return AtcReply(AtcDecision.LEFT)
         transmission = transmission or uuid4().hex
         command: dict[str, object] = {
@@ -130,11 +159,14 @@ class OgmaBridge:
             "text": text.encode("utf-8", "ignore")[:_MAX_TEXT_BYTES].decode("utf-8", "ignore"),
             "local": "exact" if word_for_word else "none",
             "radio": 0,
+            "canClassify": can_classify,
         }
         may_have_acted = False
         for _attempt in range(2):
+            now = perf_counter()
+            ages = {"fromMs": _milliseconds(now - began), "toMs": _milliseconds(now - ended)}
             try:
-                answer = self._client.send(command)
+                answer = self._client.send(command | ages)
             except OgmaSilentError as error:
                 _LOGGER.warning("Ogma did not answer a call: %s", error)
                 may_have_acted = True
@@ -142,22 +174,40 @@ class OgmaBridge:
             except (OgmaUnreachableError, OgmaRefusedError) as error:
                 self._lose_link(error)
                 break
-            taken = answer.get("taken")
-            if isinstance(taken, bool):
-                return AtcReply(
-                    AtcDecision.TAKEN if taken else AtcDecision.LEFT,
-                    heard=answer.get("heard") is True,
-                    why=_one_line(answer.get("why")),
-                    by=_one_line(answer.get("by")),
-                )
+            reply = _reply(answer, transmission)
+            if reply is not None:
+                return reply
             if not self._notice_error(answer):
                 _LOGGER.warning("Ogma gave an unusable answer to a call.")
                 may_have_acted = True
                 continue
             break
         # The heartbeat would otherwise keep the press open in Ogma.
-        self._jobs.put(("release", transmission))
+        self._jobs.put(("release", transmission, ended))
         return AtcReply(AtcDecision.UNKNOWN if may_have_acted else AtcDecision.LEFT)
+
+    def classified(self, call_id: str, reading: AtcReading | None) -> AtcReply | None:
+        """Tell Ogma what a call means. An empty act makes it decide at once, alone."""
+        command: dict[str, object] = {
+            "v": _PROTOCOL_VERSION,
+            "do": "classified",
+            "id": call_id,
+            "act": "" if reading is None else reading.act.value,
+            "intent": "" if reading is None else reading.intent,
+            "sure": reading is not None and reading.sure,
+        }
+        for _attempt in range(2):  # Ogma ignores the second one if it has read the first
+            try:
+                answer = self._client.send(command)
+            except OgmaSilentError as error:
+                _LOGGER.warning("Ogma did not answer about a call it was told of: %s", error)
+                continue
+            except (OgmaUnreachableError, OgmaRefusedError) as error:
+                self._lose_link(error)
+                return None
+            self._notice_error(answer)
+            return _reply(answer, call_id)
+        return None
 
     def _end_transmission(self) -> str:
         """Close the current press. One being sent arrives first; one not sent yet never is."""
@@ -214,15 +264,16 @@ class OgmaBridge:
             version = _one_line(answer.get("ogma"))
             self._show(f"connected to Ogma {version}".strip(), StatusLevel.SUCCESS)
 
-    def _send_job(self, do: str, transmission: str) -> None:
+    def _send_job(self, do: str, transmission: str, moment: float) -> None:
         if do == "press":
             with self._press_lock:
                 if transmission == self._transmission:
                     self._pressed = transmission
-                    self._send(do, id=transmission, radio=0)
+                    age = _milliseconds(perf_counter() - moment)
+                    self._send(do, id=transmission, radio=0, fromMs=age)
         elif transmission == self._pressed:
             self._pressed = ""
-            self._send(do, id=transmission)
+            self._send(do, id=transmission, toMs=_milliseconds(perf_counter() - moment))
 
     def _send(self, do: str, **fields: object) -> None:
         """Send a command whose answer changes nothing but the link."""
@@ -265,6 +316,43 @@ class OgmaBridge:
                 return
             self._status = status
         self._reporter.report(f"Ogma bridge: {status}", level)
+
+
+def _milliseconds(seconds: float) -> float:
+    return round(max(0.0, seconds) * 1000, 1)
+
+
+def _reply(answer: Mapping[str, Any], call_id: str) -> AtcReply | None:
+    """Return Ogma's decision, or ``None`` when ``answer`` holds none."""
+    taken = answer.get("taken")
+    if not isinstance(taken, bool):
+        return None
+    return AtcReply(
+        AtcDecision.TAKEN if taken else AtcDecision.LEFT,
+        heard=answer.get("heard") is True,
+        why=_one_line(answer.get("why")),
+        by=_one_line(answer.get("by")),
+        call_id=call_id,
+        inquiry=_inquiry(answer.get("classify")) if taken else None,
+    )
+
+
+def _inquiry(wanted: object) -> AtcInquiry | None:
+    """Return what Ogma wants to know, dropping what is not in the expected form."""
+    if not isinstance(wanted, dict):
+        return None
+    listed = wanted.get("intents")
+    intents = [
+        AtcIntent(entry["id"], " ".join(str(entry.get("desc") or "").split())[:_MAX_MEANING_CHARS])
+        for entry in (listed if isinstance(listed, list) else ())
+        if isinstance(entry, dict) and isinstance(entry.get("id"), str) and entry["id"]
+    ]
+    return AtcInquiry(
+        phase=_one_line(wanted.get("phase")),
+        asking=_one_line(wanted.get("asking")),
+        readback=wanted.get("readback") is True,
+        intents=tuple(intents[:_MAX_INTENTS]),
+    )
 
 
 def _usable_words(words: object) -> tuple[str, ...]:

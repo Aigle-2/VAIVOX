@@ -98,7 +98,10 @@ class CommandResolutionSummary:
 
 @dataclass(frozen=True)
 class InterpretationSummary:
-    """One consultation of the language-model fallback (ADR-0013).
+    """One consultation of the language model (ADR-0013).
+
+    For a call to Ogma (ADR-0018), ``decision`` is what the call does (``"request"``,
+    ``"refusal"``...) or ``"error"``, and ``command`` is the request in Ogma's own words.
 
     Attributes:
         model: The provider and model that was asked.

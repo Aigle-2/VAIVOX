@@ -66,11 +66,15 @@ once per language, to translate them.
 
 The Ogma bridge (ADR-0018) is off by default. When it is on, VAIVOX talks to Ogma at `127.0.0.1` only,
 on `ogma_port`, and follows no redirect. It sends the transcript of what you say, kneeboard notes
-excepted, and when the radio button is pressed. It sends no audio.
+excepted, and when the radio button is pressed and released. It sends no audio.
 
 - **Your calls to Ogma's controllers now go through VAIVOX's speech recognition.** Ogma alone recognizes
   your voice on your computer. With ElevenLabs, OpenAI, or Deepgram, the recording is sent to that
   provider. Use `parakeet` to keep it on your computer.
+- **With the AI fallback on, the text of each call Ogma takes goes to your language-model provider**, with
+  the flight phase, the question the controller asked, and the list of possible requests. What is not for
+  Ogma's controllers is never sent for this reason. Turn the AI fallback off to stop it. The model only
+  picks from fixed lists, and Ogma checks its answer and reads every number itself.
 - Ogma suggests words to recognize, such as airfields and callsigns, possibly with pilot names. Up to 50
   are sent to that provider with each recording. Remove `mission_f10` from `stt_keyterm_sources` to stop
   it, along with the names of the mission's F10 menu.

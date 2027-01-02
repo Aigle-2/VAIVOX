@@ -323,6 +323,10 @@ but never anything that does I/O (sockets, files, mic, network, UI).
     and "may have acted", and `bridge.py` retries the last one once with the same id, then gives up.
     `bridge.py` also runs the thread for `hello`/`press`/`release`. `CommandResolution.word_for_word`
     and `SnapResult.exact` say that a sentence is a known command; never infer it from a score of 100.
+    `press`, `release`, and `call` say how long ago the sentence began and ended (`fromMs`, `toMs`).
+    When Ogma takes a call and answers with `classify`, `application/classify_atc.py` asks the
+    `LanguageModel` what it does, off the push-to-talk thread, and `AtcBridge.classified` sends the
+    answer. It never carries a number, and an empty act means "decide alone".
     The protocol is a contract with Ogma: do not change it on one side. Every row of the ADR's table is
     tested in `tests/integration/test_ogma_bridge.py` against a fake Ogma. Not tried with the real one.
   - **Return channel** (ADR-0006) ✅ both sides: the C# plugin (`plugin/VaivoxVAPlugin/`)

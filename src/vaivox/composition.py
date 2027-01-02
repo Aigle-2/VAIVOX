@@ -13,6 +13,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from threading import Event, Lock, Thread
 
+from vaivox.application.classify_atc import ClassifyAtc
 from vaivox.application.interpret_command import InterpretCommand
 from vaivox.application.launch_dcs import LaunchDcs
 from vaivox.application.learn_from_outcome import ApplyPolicy, LearnFromOutcome
@@ -395,6 +396,7 @@ def build(
         interpret_command,
         _run_in_background,
         ogma_bridge,
+        ClassifyAtc(get_language_model, clock, reporter, lambda: active_languages(config)),
     )
     shutdown = Shutdown(
         request_shutdown,
