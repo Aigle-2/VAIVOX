@@ -184,6 +184,7 @@ Every endpoint is described in
 4. `match` is `null`: VoiceAttack did not answer, or the command went to the F10 menu, which confirms
    nothing. Run `check_installation`.
 5. `destination` is `ogma`: the sentence went to the voice ATC Ogma, not to VoiceAttack.
-   `dispatch.detail` says why. The user can turn **Ogma bridge** off in **Settings**.
+   `dispatch.detail` says why, and `interpretation` what the language model made of it, if Ogma asked.
+   The user can turn **Ogma bridge** off in **Settings**.
 6. No new entry at all: the push-to-talk button does not reach VAIVOX, or nothing was heard. The end
    of `VAIVOX.log` tells which.

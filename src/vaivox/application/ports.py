@@ -525,6 +525,59 @@ class AtcDecision(Enum):
     UNKNOWN = "unknown"
 
 
+class AtcAct(Enum):
+    """What a radio call does, whatever it is about (ADR-0018)."""
+
+    EMERGENCY = "emergency"
+    REFUSAL = "refusal"
+    YES = "yes"
+    NO = "no"
+    REQUEST = "request"
+    QUESTION = "question"
+    READBACK = "readback"
+    NONE = "none"
+
+
+@dataclass(frozen=True)
+class AtcIntent:
+    """A request a call may make: its identifier in the ATC program, and its meaning."""
+
+    id: str
+    meaning: str
+
+
+@dataclass(frozen=True)
+class AtcInquiry:
+    """What the voice ATC program wants to know about a call it has taken.
+
+    Attributes:
+        phase: ``"ground"``, ``"air"``, or empty when unknown.
+        asking: The request a controller has asked to confirm, or empty.
+        readback: Whether a controller is waiting for a readback.
+        intents: The only requests the call may make now.
+    """
+
+    phase: str = ""
+    asking: str = ""
+    readback: bool = False
+    intents: tuple[AtcIntent, ...] = ()
+
+
+@dataclass(frozen=True)
+class AtcReading:
+    """What a language model understood of a call: no number, runway, or callsign.
+
+    Attributes:
+        act: What the call does.
+        intent: The request it makes, one of :attr:`AtcInquiry.intents`, or empty.
+        sure: Whether the ATC may act without asking the pilot to confirm.
+    """
+
+    act: AtcAct
+    intent: str = ""
+    sure: bool = False
+
+
 @dataclass(frozen=True)
 class AtcReply:
     """The answer of the voice ATC program to one call.
@@ -534,12 +587,16 @@ class AtcReply:
         heard: Whether a controller heard a call that was taken.
         why: When none did, the reason to show the pilot.
         by: What made the ATC decide, for telemetry.
+        call_id: The call, for :meth:`AtcBridge.classified`.
+        inquiry: What the ATC wants to know before acting, or ``None``.
     """
 
     decision: AtcDecision
     heard: bool = False
     why: str = ""
     by: str = ""
+    call_id: str = ""
+    inquiry: AtcInquiry | None = None
 
 
 @runtime_checkable
@@ -551,20 +608,33 @@ class AtcBridge(Protocol):
         """Whether the ATC accepts calls now."""
 
     def press(self) -> None:
-        """Say that the radio button is down. Never waits."""
+        """Say that the radio button is down: the sentence begins now. Never waits."""
+
+    def recorded(self) -> None:
+        """Note that the sentence ends now; what follows is transcription. Never waits."""
 
     def release(self) -> None:
         """Say that the press ends without a call; does nothing after :meth:`call`. Never waits."""
 
-    def call(self, text: str, word_for_word: bool) -> AtcReply:
+    def call(self, text: str, word_for_word: bool, can_classify: bool = False) -> AtcReply:
         """Offer a transcript to the ATC and wait, briefly, for its decision.
 
         Args:
             text: The transcript as speech recognition wrote it.
             word_for_word: Whether VAIVOX has a command with exactly these words.
+            can_classify: Whether a language model can answer an :class:`AtcInquiry`.
 
         Returns:
-            The decision. A failure is a decision too, never an exception.
+            The decision. A failure is a decision too, never an exception. With an
+            ``inquiry``, the ATC waits a few seconds for :meth:`classified`.
+        """
+
+    def classified(self, call_id: str, reading: AtcReading | None) -> AtcReply | None:
+        """Tell the ATC what a call means, or ``None`` when nobody knows: it decides alone.
+
+        Returns:
+            What became of the call, or ``None`` when the ATC had already decided or did
+            not answer. Never raises.
         """
 
 

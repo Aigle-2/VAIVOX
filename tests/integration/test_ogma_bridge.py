@@ -28,8 +28,9 @@ from tests.integration.test_record_command_flow import (
     FakeTelemetryReader,
     FakeVocabularyRepository,
 )
+from vaivox.application.classify_atc import ClassifyAtc
 from vaivox.application.interpret_command import InterpretCommand
-from vaivox.application.ports import AtcDecision, StatusLevel
+from vaivox.application.ports import AtcDecision, LanguageModelError, StatusLevel
 from vaivox.application.queries import ComputeMetrics
 from vaivox.application.record_command import StartRecording, StopAndReconcile
 from vaivox.domain.commands.interpretation import StaticCommand
@@ -46,6 +47,13 @@ CUT = "cut"
 ABOUT = {"v": [1], "ogma": "0.52.0", "on": True, "leaseMs": 6000, "words": ["Batumi Tower"]}
 TAKEN = {"v": 1, "taken": True, "heard": True, "why": "", "by": "name"}
 LEFT = {"v": 1, "taken": False, "heard": False, "why": "", "by": "none"}
+INQUIRY = {
+    "phase": "ground",
+    "asking": "",
+    "readback": False,
+    "intents": [{"id": "startup", "desc": "engine start"}, {"id": "taxi", "desc": "taxi"}],
+}
+ASKED = {**TAKEN, "by": "frequency", "classify": INQUIRY}
 UNKNOWN_COMMAND = MatchOutcome(matched=False)
 
 
@@ -57,6 +65,7 @@ class FakeOgma:
         self.calls = []  # answers to successive calls; the last one repeats
         self.press = {"v": 1, "radio": 0, "why": ""}
         self.hello = {"v": 1, "on": True}
+        self.classified = TAKEN
         self.requests = []
         self.headers = []
         self.closing = threading.Event()
@@ -75,7 +84,11 @@ class FakeOgma:
                 if body["do"] == "call":
                     answer = ogma.calls.pop(0) if len(ogma.calls) > 1 else ogma.calls[0]
                 else:
-                    answer = {"press": ogma.press, "hello": ogma.hello}.get(body["do"], {"v": 1})
+                    answer = {
+                        "press": ogma.press,
+                        "hello": ogma.hello,
+                        "classified": ogma.classified,
+                    }.get(body["do"], {"v": 1})
                 self._answer(answer)
 
             def _answer(self, answer):
@@ -132,10 +145,28 @@ class Model:
         return choices[0]
 
 
+class Reader:
+    """A language model that reads calls: gives ``answer``, or raises it."""
+
+    name = "fake/reader"
+
+    def __init__(self, answer):
+        self.answer = answer
+        self.prompts = []
+
+    def generate(self, system, user, schema, timeout):
+        self.prompts.append(user)
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
 class Flow:
     """The push-to-talk use cases over a real bridge, or without any."""
 
-    def __init__(self, port=None, *, enabled=True, text=SPOKEN, snapper=None, outcomes=None):
+    def __init__(
+        self, port=None, *, enabled=True, text=SPOKEN, snapper=None, outcomes=None, reader=None
+    ):
         self.enabled = enabled
         self.sink = FakeCommandSink(outcomes=outcomes)
         self.kneeboard = FakeKneeboardSink()
@@ -149,7 +180,7 @@ class Flow:
             self.bridge = OgmaBridge(
                 OgmaClient(port), lambda: self.enabled, self.reporter, self.exit, heartbeat=0.05
             )
-        recorder = FakeRecorder(recording=False)
+        recorder = self.recorder = FakeRecorder(recording=False)
         self.start = StartRecording(recorder, self.reporter, self.bridge)
         self.stop = StopAndReconcile(
             recorder,
@@ -172,6 +203,7 @@ class Flow:
                 self.reporter,
             ),
             atc_bridge=self.bridge,
+            classify_atc=ClassifyAtc(lambda: reader, FakeClock(), self.reporter),
         )
 
     def link(self):
@@ -385,7 +417,8 @@ def test_a_mute_ogma_is_asked_twice_with_the_same_id_then_nothing_is_sent(ogma, 
     outcome = _nothing_sent(flow)
     assert outcome.dispatch.accepted is False
     first, second = ogma.sent("call")
-    assert first == second
+    assert second["fromMs"] >= first["fromMs"]  # the sentence is older by then
+    assert {**first, "fromMs": 0, "toMs": 0} == {**second, "fromMs": 0, "toMs": 0}
     assert flow.reporter.lines[-1] == (
         "Ogma did not answer. Nothing was sent to VoiceAttack: say it again.",
         StatusLevel.ERROR,
@@ -445,7 +478,9 @@ def test_the_call_carries_the_raw_words_and_no_invented_measure(ogma):
     flow.say()
     (press,) = ogma.sent("press")
     (call,) = ogma.sent("call")
+    assert press.pop("fromMs") >= 0
     assert press == {"v": 1, "do": "press", "id": call["id"], "radio": 0}
+    assert call.pop("fromMs") >= call.pop("toMs") >= 0
     assert call == {
         "v": 1,
         "do": "call",
@@ -453,11 +488,164 @@ def test_the_call_carries_the_raw_words_and_no_invented_measure(ogma):
         "text": SPOKEN,
         "local": "none",
         "radio": 0,
+        "canClassify": False,
     }
     assert 1 <= len(call["id"]) <= 64
     for headers in ogma.headers:
         assert headers["Host"] == f"127.0.0.1:{ogma.port}"
         assert "Origin" not in headers
+
+
+def test_ogma_learns_when_the_sentence_was_said_not_when_it_was_transcribed(ogma):
+    ogma.calls = [TAKEN]
+    flow = Flow(ogma.port).link()
+    transcribe = flow.stop._stt.transcribe
+
+    def slowly(path):
+        time.sleep(0.3)
+        return transcribe(path)
+
+    flow.stop._stt.transcribe = slowly
+    flow.start.execute()
+    time.sleep(0.2)
+    flow.drain()  # the press leaves late
+    flow.stop.execute()
+    (press,) = ogma.sent("press")
+    (call,) = ogma.sent("call")
+    assert 190 <= press["fromMs"] < 300
+    assert 290 <= call["toMs"] < 450
+    assert 190 <= call["fromMs"] - call["toMs"] < 300
+
+
+def test_a_sentence_that_began_before_the_link_keeps_its_start(ogma):
+    ogma.calls = [TAKEN]
+    flow = Flow(ogma.port)
+    flow.start.execute()
+    time.sleep(0.1)
+    flow.link()
+    flow.stop.execute()
+    assert ogma.sent("press") == []
+    (call,) = ogma.sent("call")
+    assert call["fromMs"] >= 95
+    assert call["toMs"] < 95
+
+
+def test_a_release_says_when_the_sentence_ended(ogma):
+    flow = Flow(ogma.port, text="").link()
+    flow.say()
+    (release,) = ogma.sent("release")
+    assert 0 <= release["toMs"] < 1000
+
+
+# -- what a call means ------------------------------------------------------------------------
+
+
+def test_the_language_model_reads_a_call_ogma_asks_about(ogma):
+    ogma.calls = [ASKED]
+    reader = Reader({"act": "request", "intent": "taxi", "sure": True})
+    flow = Flow(ogma.port, reader=reader).link()
+    flow.say()
+
+    outcome = _nothing_sent(flow)
+    (call,) = ogma.sent("call")
+    assert call["canClassify"] is True
+    assert ogma.sent("classified") == [
+        {
+            "v": 1,
+            "do": "classified",
+            "id": call["id"],
+            "act": "request",
+            "intent": "taxi",
+            "sure": True,
+        }
+    ]
+    (prompt,) = reader.prompts
+    assert SPOKEN in prompt
+    assert outcome.dispatch.accepted is True
+    assert outcome.interpretation.model == "fake/reader"
+    assert outcome.interpretation.decision == "request"
+    assert outcome.interpretation.command == "taxi"
+    assert outcome.interpretation.candidates == 2
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        LanguageModelError("timeout"),
+        RuntimeError("bug"),
+        {"act": "dance", "intent": "taxi", "sure": True},
+        {"act": "request", "intent": "land", "sure": True},
+        {},
+        [],
+    ],
+)
+def test_without_a_usable_reading_ogma_is_told_at_once_to_decide_alone(ogma, answer):
+    ogma.calls = [ASKED]
+    flow = Flow(ogma.port, reader=Reader(answer)).link()
+    flow.say()
+    (told,) = ogma.sent("classified")
+    assert (told["act"], told["intent"], told["sure"]) == ("", "", False)
+    assert _nothing_sent(flow).interpretation.decision == "error"
+
+
+@pytest.mark.parametrize("answer", [LEFT, TAKEN])
+def test_the_language_model_is_not_asked_when_ogma_does_not_want_it(ogma, answer):
+    ogma.calls = [answer]
+    reader = Reader({"act": "request", "intent": "taxi", "sure": True})
+    Flow(ogma.port, reader=reader).link().say()
+    assert reader.prompts == []
+    assert ogma.sent("classified") == []
+
+
+@pytest.mark.parametrize(
+    "inquiry", [7, [], {"intents": 7}, {"intents": [7, {}, {"id": ""}, {"id": 7}, {"id": "taxi"}]}]
+)
+def test_a_strange_inquiry_never_stops_the_flow(ogma, inquiry):
+    ogma.calls = [{**TAKEN, "classify": inquiry}]
+    reader = Reader({"act": "none", "intent": "NONE", "sure": False})
+    flow = Flow(ogma.port, reader=reader).link()
+    flow.say()
+    _nothing_sent(flow)
+    assert len(ogma.sent("classified")) == (1 if isinstance(inquiry, dict) else 0)
+
+
+@pytest.mark.parametrize(
+    ("answer", "times"),
+    [(SILENT, 2), (500, 2), (404, 1), ({"v": 1}, 1), ({"v": 1, "error": "off"}, 1)],
+)
+def test_the_reading_may_get_no_answer(ogma, quick, answer, times):
+    # Ogma had already decided, or is gone: nothing else to do.
+    ogma.calls, ogma.classified = [ASKED], answer
+    reader = Reader({"act": "refusal", "intent": "NONE", "sure": True})
+    flow = Flow(ogma.port, reader=reader).link()
+    flow.say()
+    assert len(ogma.sent("classified")) == times
+    assert _nothing_sent(flow).dispatch.accepted is True
+
+
+def test_a_call_lost_after_its_reading_shows_why(ogma):
+    ogma.calls, ogma.classified = [ASKED], {**TAKEN, "heard": False, "why": "too late"}
+    reader = Reader({"act": "request", "intent": "taxi", "sure": True})
+    flow = Flow(ogma.port, reader=reader).link()
+    flow.say()
+    assert _nothing_sent(flow).dispatch.accepted is False
+    assert flow.reporter.lines[-1] == ("Ogma: too late", StatusLevel.WARNING)
+
+
+def test_the_reading_leaves_the_radio_button_free(ogma):
+    ogma.calls = [ASKED]
+    later = []
+    reader = Reader({"act": "request", "intent": "taxi", "sure": True})
+    flow = Flow(ogma.port, reader=reader).link()
+    flow.stop._run_in_background = later.append
+    flow.say()
+    assert reader.prompts == []
+    assert flow.telemetry.outcomes == []
+    flow.start.execute()  # the next sentence
+    (step,) = later
+    step()
+    assert len(ogma.sent("classified")) == 1
+    _nothing_sent(flow)
 
 
 def test_each_press_has_its_own_id(ogma):

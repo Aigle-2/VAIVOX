@@ -10,7 +10,9 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import partial
 
+from vaivox.application.classify_atc import ClassifyAtc
 from vaivox.application.interpret_command import Interpretation, InterpretCommand
 from vaivox.application.learn_from_outcome import LearnFromOutcome
 from vaivox.application.ports import (
@@ -45,6 +47,7 @@ from vaivox.domain.reconciliation.snapper import NearMiss, SnapDecision, SnapRes
 from vaivox.domain.telemetry.model import (
     OGMA,
     CommandResolutionSummary,
+    InterpretationSummary,
     MatchOutcome,
     ReconciliationOutcome,
     SnapSummary,
@@ -127,6 +130,7 @@ class StopAndReconcile:
         interpret_command: InterpretCommand | None = None,
         run_in_background: Callable[[Callable[[], None]], None] | None = None,
         atc_bridge: AtcBridge | None = None,
+        classify_atc: ClassifyAtc | None = None,
     ) -> None:
         """Wire the ports the stop-and-reconcile flow depends on.
 
@@ -161,6 +165,7 @@ class StopAndReconcile:
                 thread also receives the next push-to-talk press, so waiting for the model
                 on it would cut off the start of the next utterance. ``None`` waits.
             atc_bridge: The voice ATC sharing the radio button (ADR-0018), or ``None``.
+            classify_atc: Tells that ATC what a call means, or ``None``.
         """
         self._recorder = recorder
         self._stt = speech_to_text
@@ -178,6 +183,7 @@ class StopAndReconcile:
         self._interpret_command = interpret_command
         self._run_in_background = run_in_background
         self._atc_bridge = atc_bridge
+        self._classify_atc = classify_atc
         self._utterance_number = 0
 
     def execute(self) -> None:
@@ -191,6 +197,8 @@ class StopAndReconcile:
         _LOGGER.info("Stopping recording...")
         self._reporter.report("Stopped recording", StatusLevel.DETAIL)
         self._utterance_number += 1
+        if self._atc_bridge is not None:
+            self._atc_bridge.recorded()
 
         # The in-flight window opens BEFORE recorder.stop() clears is_recording, so the
         # ADR-0009 idle gate never sees a gap between capture and routing.
@@ -272,6 +280,7 @@ class StopAndReconcile:
             run_in_background=self._run_in_background,
             still_wanted=still_wanted,
             atc_bridge=self._atc_bridge,
+            classify_atc=self._classify_atc,
         )
 
 
@@ -312,6 +321,7 @@ def route_command(
     run_in_background: Callable[[Callable[[], None]], None] | None = None,
     still_wanted: Callable[[], bool] = lambda: True,
     atc_bridge: AtcBridge | None = None,
+    classify_atc: ClassifyAtc | None = None,
 ) -> RouteOutcome:
     """Route a reconciled command, record telemetry, and stamp usage (PTT + simulate).
 
@@ -330,7 +340,8 @@ def route_command(
     the contributing vocabulary entries with usage (ADR-0004 attribution).
 
     With an ``atc_bridge``, the sentence has one recipient: unless the ATC leaves it, nothing
-    is dispatched, learned, or sent to the language model (ADR-0018).
+    is dispatched or learned, and the language model is only asked what the ATC wants to know
+    (ADR-0018).
 
     Args:
         result: The staged reconciliation result to route.
@@ -353,6 +364,8 @@ def route_command(
             it, off the calling thread. ``None`` waits for it.
         still_wanted: Whether a late answer from the model may still be dispatched.
         atc_bridge: The voice ATC asked before any dispatch, or ``None``.
+        classify_atc: Answers what that ATC wants to know about a call it has taken, in the
+            background too. ``None``: it understands calls alone.
 
     Returns:
         The :class:`RouteOutcome` describing where the command went, the snap result, and
@@ -378,11 +391,21 @@ def route_command(
         resolution = surface_matcher.resolve(command)
         if atc_bridge is not None and atc_bridge.linked:
             word_for_word = resolution.word_for_word or snapper.snap(command).exact
-            reply = atc_bridge.call(result.raw_text, word_for_word)
+            can_classify = classify_atc is not None and classify_atc.available()
+            reply = atc_bridge.call(result.raw_text, word_for_word, can_classify)
             if reply.decision is not AtcDecision.LEFT:
                 _report_atc_reply(result.raw_text, reply, reporter)
                 taken = _atc_outcome(result.raw_text, resolution, reply)
-                telemetry.record(_provenance(result, taken))
+                if classify_atc is None or reply.inquiry is None:
+                    telemetry.record(_provenance(result, taken))
+                    return taken
+                classify = partial(
+                    _classify, result, taken, reply, atc_bridge, classify_atc, telemetry, reporter
+                )
+                if run_in_background is None:
+                    classify()
+                else:
+                    run_in_background(classify)
                 return taken
         _report_resolution_diagnostics(command, resolution, reporter)
         if (
@@ -452,7 +475,8 @@ def route_command(
             # dispatch. A confirmed not-matched / snap-abstained outcome yields a proposal
             # (propose-only by default; auto-apply writes a LEARNED mapping, ADR-0006).
             learn_from_outcome.execute(result, outcome.snap, outcome.match)
-        telemetry.record(_provenance(result, outcome, interpretation))
+        summary = None if interpretation is None else interpretation.summary
+        telemetry.record(_provenance(result, outcome, summary))
 
     if (
         interpret_command is None
@@ -598,7 +622,7 @@ class SimulateUtterance:
         return outcome
 
 
-def _atc_outcome(text: str, resolution: CommandResolution, reply: AtcReply) -> RouteOutcome:
+def _atc_outcome(text: str, resolution: CommandResolution | None, reply: AtcReply) -> RouteOutcome:
     """Describe a sentence the ATC has, or may have."""
     return RouteOutcome(
         destination=OGMA,
@@ -615,10 +639,30 @@ def _atc_outcome(text: str, resolution: CommandResolution, reply: AtcReply) -> R
     )
 
 
+def _classify(
+    result: ReconciliationResult,
+    taken: RouteOutcome,
+    reply: AtcReply,
+    atc_bridge: AtcBridge,
+    classify_atc: ClassifyAtc,
+    telemetry: TelemetrySink,
+    reporter: StatusReporter | None,
+) -> None:
+    """Tell the ATC what a call it has taken means, then record the call."""
+    if reply.inquiry is None:
+        return
+    classification = classify_atc.execute(result.raw_text, reply.inquiry)
+    final = atc_bridge.classified(reply.call_id, classification.reading)
+    if final is not None and not final.heard:
+        _report_atc_reply(result.raw_text, final, reporter)
+        taken = _atc_outcome(result.raw_text, taken.resolution, final)
+    telemetry.record(_provenance(result, taken, classification.summary))
+
+
 def _provenance(
     result: ReconciliationResult,
     outcome: RouteOutcome,
-    interpretation: Interpretation | None = None,
+    interpretation: InterpretationSummary | None = None,
 ) -> ReconciliationOutcome:
     """Build the telemetry record of one utterance."""
     return ReconciliationOutcome(
@@ -631,7 +675,7 @@ def _provenance(
         snap=_snap_summary(outcome.snap),
         resolution=_resolution_summary(outcome.resolution),
         dispatch=outcome.dispatch,
-        interpretation=None if interpretation is None else interpretation.summary,
+        interpretation=interpretation,
     )
 
 

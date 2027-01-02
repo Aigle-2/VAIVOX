@@ -11,6 +11,8 @@
   [Ogma](https://github.com/Complexfr/Ogma---DCS-World-ATC) and VoiceAttack: VAIVOX asks Ogma whether a
   call is for its controllers and sends the rest to VoiceAttack, never both. It needs a version of Ogma
   that has the bridge.
+- With the AI fallback on too, the language model tells Ogma what your calls to its controllers mean. The
+  text of these calls goes to your provider.
 
 ### Changed
 
